@@ -22,7 +22,7 @@ export const MODULE_IDS = ['smartsearch', 'cleanfetch', 'pdf_parser', 'academics
 export type ModuleId = typeof MODULE_IDS[number];
 
 export function moduleNames(): Record<ModuleId, string> {
-  return { smartsearch: 'SmartSearch', cleanfetch: 'CleanFetch', pdf_parser: 'PDF / MinerU', academicsearch: t('web.capability.academic'),
+  return { smartsearch: 'SmartSearch', cleanfetch: 'CleanFetch', pdf_parser: 'PDF / OCR', academicsearch: t('web.capability.academic'),
     search_history: t('web.capability.history'), llm: t('web.capability.llm'), file_search: 'Everything' };
 }
 
@@ -76,6 +76,10 @@ export function moduleFields(id: ModuleId): ModuleFields {
         count('pdf_parser.mineru_page_limit', t('web.config.mineru_page_limit'), 1, 10000),
         { ...count('pdf_parser.mineru_page_batch_size', t('web.config.mineru_batch_size'), 0, 200), help: t('web.config.invalid_page_batch') },
         count('pdf_parser.mineru_page_budget', t('web.config.mineru_page_budget'), 0, 100000),
+        select('pdf_parser.llamaparse.tier', t('web.config.llamaparse_tier'), ['fast', 'cost_effective', 'agentic', 'agentic_plus']),
+        { ...count('pdf_parser.llamaparse.monthly_credits', t('web.config.llamaparse_monthly_credits'), -1, 100000000), help: t('web.config.llamaparse_monthly_help') },
+        count('pdf_parser.llamaparse.timeout_sec', t('web.config.llamaparse_timeout'), 1, 3600),
+        count('pdf_parser.llamaparse.max_wait_sec', t('web.config.llamaparse_max_wait'), 1, 86400),
       ],
     };
     case 'academicsearch': return {

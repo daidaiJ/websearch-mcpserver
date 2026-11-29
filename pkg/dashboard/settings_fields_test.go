@@ -12,30 +12,32 @@ import (
 func TestExpandedSettingsValidateThroughPreview(t *testing.T) {
 	c, path, _ := settingsFixture(t)
 	valid := map[string]any{
-		"apipool.strategy":                "weighted",
-		"apipool.engines":                 []any{"mcphub", "anysearch"},
-		"apipool.weights":                 map[string]any{"mcphub": float64(4), "yuanbao": float64(0)},
-		"black_list_host":                 []any{"example.org", "sub.example.net"},
-		"llm.base_url":                    "https://api.example.org/v1",
-		"smartsearch.engines.bing.weight": float64(1.5),
-		"everything.max_results":          float64(20),
+		"apipool.strategy":                      "weighted",
+		"apipool.engines":                       []any{"mcphub", "anysearch"},
+		"apipool.weights":                       map[string]any{"mcphub": float64(4), "yuanbao": float64(0)},
+		"black_list_host":                       []any{"example.org", "sub.example.net"},
+		"llm.base_url":                          "https://api.example.org/v1",
+		"smartsearch.engines.bing.weight":       float64(1.5),
+		"everything.max_results":                float64(20),
+		"pdf_parser.llamaparse.monthly_credits": float64(5000),
 	}
 	if _, err := applySettingsForTest(c, SettingsRequest{Changes: valid}, path, nil); err != nil {
 		t.Fatalf("preview of supported settings failed: %v", err)
 	}
 
 	for name, value := range map[string]any{
-		"apipool.engines":                    []any{"anysearch", "anysearch"},
-		"apipool.weights":                    map[string]any{"bing": float64(5)},
-		"black_list_host":                    []any{"https://example.org/path"},
-		"llm.base_url":                       "https://api.example.org/?api_key=dummy-credential",
-		"proxy.endpoint":                     "http://user:dummy-credential@127.0.0.1:7897",
-		"rate_limit.per_sec":                 1.5,
-		"everything.max_results":             float64(21),
-		"pdf_parser.mineru_page_batch_size":  float64(4),
-		"smartsearch.engines.unknown.weight": float64(1),
-		"dashboard.admin_username":           "dummy-credential",
-		"everything.roots":                   []any{"D:/private"},
+		"apipool.engines":                       []any{"anysearch", "anysearch"},
+		"apipool.weights":                       map[string]any{"bing": float64(5)},
+		"black_list_host":                       []any{"https://example.org/path"},
+		"llm.base_url":                          "https://api.example.org/?api_key=dummy-credential",
+		"proxy.endpoint":                        "http://user:dummy-credential@127.0.0.1:7897",
+		"rate_limit.per_sec":                    1.5,
+		"everything.max_results":                float64(21),
+		"pdf_parser.mineru_page_batch_size":     float64(4),
+		"pdf_parser.llamaparse.monthly_credits": 1.5,
+		"smartsearch.engines.unknown.weight":    float64(1),
+		"dashboard.admin_username":              "dummy-credential",
+		"everything.roots":                      []any{"D:/private"},
 	} {
 		if _, err := applySettingsForTest(c, SettingsRequest{Changes: map[string]any{name: value}}, path, nil); err == nil {
 			t.Errorf("settings preview accepted invalid field %s", name)

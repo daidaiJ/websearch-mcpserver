@@ -22,7 +22,7 @@ func TestSettingsOverlayHTTP(t *testing.T) {
 	}
 	overlayPath := filepath.Join(filepath.Dir(path), "custom-dashboard.yaml")
 	t.Setenv("WEBSEARCH_DASHBOARD_CONFIG", overlayPath)
-	for _, name := range []string{"BAIDU_SK", "TAVILY_SK", "EXA_API_KEY", "ANYSEARCH_API_KEY", "DOUBAO_SEARCH_API_KEY", "TENCENTCLOUD_WSA_APIKEY", "MINERU_TOKEN", "UNPAYWALL_EMAIL", "OPENALEX_API_KEY", "GITHUB_TOKEN", "LLM_API_KEY", "LLM_BASE_URL"} {
+	for _, name := range []string{"BAIDU_SK", "TAVILY_SK", "EXA_API_KEY", "ANYSEARCH_API_KEY", "DOUBAO_SEARCH_API_KEY", "TENCENTCLOUD_WSA_APIKEY", "MINERU_TOKEN", "LLAMA_CLOUD_API_KEY", "UNPAYWALL_EMAIL", "OPENALEX_API_KEY", "GITHUB_TOKEN", "LLM_API_KEY", "LLM_BASE_URL"} {
 		t.Setenv(name, "")
 	}
 	overlay := []byte("# local dashboard\ndashboard:\n  admin_password: http-test-password # keep password comment\n  allowed_networks: ['192.0.2.0/24']\n  write_allowed_networks: ['127.0.0.1/32']\n  suspension:\n    ban_time_on_fail: 10s # keep duration comment\n")

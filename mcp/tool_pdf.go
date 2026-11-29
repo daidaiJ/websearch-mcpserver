@@ -128,7 +128,7 @@ func PDFParserHandler(ctx context.Context, req *mcp.CallToolRequest, params *PDF
 		maxPages = 20
 	}
 	pdfPath, remote := resolvePDFPath(params.Path)
-	localArchive := !remote && webfetchInst != nil && webfetchInst.CanUseMinerULocalPDF()
+	localArchive := !remote && webfetchInst != nil && webfetchInst.PrefersMinerUArchive()
 	if params.OutputDir != "" && !localArchive {
 		return nil, nil, errors.New(i18n.T("tool.pdf.output_dir_local_only"))
 	}
@@ -148,8 +148,8 @@ func PDFParserHandler(ctx context.Context, req *mcp.CallToolRequest, params *PDF
 		if maxSizeMB <= 0 {
 			maxSizeMB = 10
 		}
-		if webfetchInst.CanUseMinerURemotePDF(pdfPath) {
-			maxSizeMB = 200
+		if webfetchInst.CanUseRemotePDFOCR(pdfPath) {
+			maxSizeMB = webfetchInst.RemotePDFMaxSizeMB()
 		}
 		if err := headCheckWithLimit(ctx, pdfPath, maxSizeMB); err != nil {
 			return nil, nil, err
@@ -158,16 +158,16 @@ func PDFParserHandler(ctx context.Context, req *mcp.CallToolRequest, params *PDF
 
 	var result *webfetch.Result
 	if remote {
-		var mineruErr error
-		if webfetchInst.CanUseMinerURemotePDF(pdfPath) {
-			result, mineruErr = webfetchInst.ParseMinerUPDFWithPages(ctx, pdfPath, pages, maxPages)
+		var ocrErr error
+		if webfetchInst.CanUseRemotePDFOCR(pdfPath) {
+			result, ocrErr = webfetchInst.ParseRemotePDFOCRWithPages(ctx, pdfPath, pages, maxPages)
 		}
-		if errors.Is(mineruErr, mineru.ErrPageLimit) || errors.Is(mineruErr, mineru.ErrRemoteURLRejected) {
-			result, mineruErr = parseRemotePDFWithCrop(ctx, req, pdfPath, pages, maxPages)
+		if errors.Is(ocrErr, mineru.ErrPageLimit) || errors.Is(ocrErr, mineru.ErrRemoteURLRejected) {
+			result, ocrErr = parseRemotePDFWithCrop(ctx, req, pdfPath, pages, maxPages)
 		}
-		errors.As(mineruErr, &pending)
+		errors.As(ocrErr, &pending)
 		if ctx.Err() != nil {
-			return nil, nil, fmt.Errorf("%s: %w", i18n.T("tool.pdf.cancelled"), errors.Join(ctx.Err(), mineruErr))
+			return nil, nil, fmt.Errorf("%s: %w", i18n.T("tool.pdf.cancelled"), errors.Join(ctx.Err(), ocrErr))
 		}
 		if result == nil {
 			maxSizeMB := cleanFetchMaxSizeMB
@@ -184,11 +184,11 @@ func PDFParserHandler(ctx context.Context, req *mcp.CallToolRequest, params *PDF
 					err = webfetchInst.StoreLargePDFResult(result, pdfPath)
 				}
 			}
-			if mineruErr != nil {
+			if ocrErr != nil {
 				if err != nil {
-					err = fmt.Errorf("%s: %w; %s: %w", i18n.T("tool.pdf.mineru_failed"), mineruErr, i18n.T("tool.pdf.text_fallback_failed"), err)
+					err = fmt.Errorf("%s: %w; %s: %w", i18n.T("tool.pdf.cloud_ocr_failed"), ocrErr, i18n.T("tool.pdf.text_fallback_failed"), err)
 				} else {
-					result.Preamble = i18n.T("tool.pdf.mineru_imprecise_preamble", "Err", mineruErr) + "\n\n" + result.Preamble
+					result.Preamble = i18n.T("tool.pdf.cloud_ocr_imprecise_preamble", "Err", ocrErr) + "\n\n" + result.Preamble
 				}
 			}
 		}

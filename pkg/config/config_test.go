@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/viper"
 )
@@ -434,6 +435,98 @@ func TestMinerUPageScalingGetters(t *testing.T) {
 	bad.MinerUPageBatchSize = 500
 	if got := bad.GetMinerUPageBatchSize(); got != 200 {
 		t.Errorf("batch=500 → %d, want 200", got)
+	}
+}
+
+func TestLlamaParseConfigGetters(t *testing.T) {
+	d := LlamaParseConfig{}
+	if got := d.GetTier(); got != "cost_effective" {
+		t.Errorf("default tier = %q", got)
+	}
+	if got := d.CreditsPerPage(); got != 3 {
+		t.Errorf("default credits/page = %d, want 3", got)
+	}
+	if got := d.GetMonthlyCredits(); got != 10000 {
+		t.Errorf("default monthly credits = %d, want 10000", got)
+	}
+	if got := d.GetTimeout(); got != 180*time.Second {
+		t.Errorf("default timeout = %v", got)
+	}
+	if got := d.GetMaxWait(); got != 600*time.Second {
+		t.Errorf("default max wait = %v", got)
+	}
+
+	zero := 0
+	unlimited := LlamaParseConfig{MonthlyCredits: &zero}
+	if got := unlimited.GetMonthlyCredits(); got != -1 {
+		t.Errorf("monthly_credits=0 → %d, want -1", got)
+	}
+	custom := 3456
+	c := LlamaParseConfig{
+		Tier:           "fast",
+		MonthlyCredits: &custom,
+		TimeoutSec:     30,
+		MaxWaitSec:     90,
+	}
+	if got := c.CreditsPerPage(); got != 1 {
+		t.Errorf("fast credits/page = %d, want 1", got)
+	}
+	if got := c.GetMonthlyCredits(); got != 3456 {
+		t.Errorf("custom monthly credits = %d", got)
+	}
+	if got := c.GetTimeout(); got != 30*time.Second || c.GetMaxWait() != 90*time.Second {
+		t.Errorf("custom timeouts = %v / %v", c.GetTimeout(), c.GetMaxWait())
+	}
+}
+
+func TestLlamaParseConfigUnmarshal(t *testing.T) {
+	v := viper.New()
+	v.SetConfigType("yaml")
+	if err := v.ReadConfig(strings.NewReader(`
+llamaparse:
+  token: test-key
+  tier: fast
+  monthly_credits: 0
+  timeout_sec: 45
+  max_wait_sec: 120
+`)); err != nil {
+		t.Fatal(err)
+	}
+	var cfg PDFParserConfig
+	if err := v.Unmarshal(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.LlamaParse.Enabled() || cfg.LlamaParse.MonthlyCredits == nil {
+		t.Fatalf("unmarshal lost fields: %+v", cfg.LlamaParse)
+	}
+	if got := cfg.LlamaParse.GetMonthlyCredits(); got != -1 {
+		t.Errorf("monthly_credits=0 → %d, want -1 (unlimited)", got)
+	}
+	if got := cfg.LlamaParse.CreditsPerPage(); got != 1 {
+		t.Errorf("tier fast → %d credits/page, want 1", got)
+	}
+	if got := cfg.LlamaParse.GetTimeout(); got != 45*time.Second || cfg.LlamaParse.GetMaxWait() != 120*time.Second {
+		t.Errorf("timeouts = %v / %v", cfg.LlamaParse.GetTimeout(), cfg.LlamaParse.GetMaxWait())
+	}
+}
+
+func TestOCRProviderOrder(t *testing.T) {
+	t.Setenv("LLAMA_CLOUD_API_KEY", "")
+	t.Setenv("LLAMAPARSE_TOKEN", "")
+	none := PDFParserConfig{}
+	if got := none.OCRProviderOrder(); len(got) != 0 {
+		t.Errorf("empty config order = %v", got)
+	}
+	both := PDFParserConfig{
+		MinerUToken: "token",
+		LlamaParse:  LlamaParseConfig{Token: "llama"},
+	}
+	if got := both.OCRProviderOrder(); !slices.Equal(got, []string{"mineru", "llamaparse"}) {
+		t.Errorf("default order = %v", got)
+	}
+	both.OCRProviders = []string{"llamaparse", "mineru", "llama-parse", "unknown"}
+	if got := both.OCRProviderOrder(); !slices.Equal(got, []string{"llamaparse", "mineru", "unknown"}) {
+		t.Errorf("explicit order = %v", got)
 	}
 }
 

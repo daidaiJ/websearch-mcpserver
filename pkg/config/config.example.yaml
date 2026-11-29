@@ -451,6 +451,25 @@ pdf_parser:
   # mineru_page_limit: 600     # 精准 API 单任务页数上限（默认 600，对齐 MinerU 官方限制）
   # mineru_page_batch_size: 0  # 分批大小：本地 0=按单任务页限；远程 0=不自动分批；10-200=每批页数
   # mineru_page_budget: 0      # 单次调用 MinerU 页数预算（0=等于 mineru_page_limit）；预算耗尽返回已解析部分并提示续读页码
+  # 云端 PDF OCR 供应商顺序（可选；额度耗尽/未配置的供应商会在发请求前跳过）
+  # 省略 = mineru → llamaparse（仅已配置者参与）；改为 ["llamaparse", "mineru"] 可优先 LlamaParse
+  # ocr_providers: ["mineru", "llamaparse"]
+  # LlamaParse 精准解析（可选；默认 Cost-effective 档 3 credits/页；免费档 10,000 credits/月）
+  # 获取 Key：打开 https://cloud.llamaindex.ai/ 登录 → 左侧 API Key → Generate New Key
+  #           → 输入名称 → Create new key；随后配置 token 或环境变量
+  # 环境变量: LLAMA_CLOUD_API_KEY / LLAMAPARSE_TOKEN
+  # llamaparse:
+  #   token: ""
+  #   tier: "cost_effective"   # fast(1/页) / cost_effective(3/页) / agentic(10/页) / agentic_plus(25/页)
+  #   version: "latest"
+  #   # 用户自设的每月 credits 上限：省略=10000（免费档）；0 或负数=不限制（会真实产生超额费用）
+  #   monthly_credits: 10000
+  #   reserve_credits: 0       # 每次请求额外保留的安全余量
+  #   state_path: ""           # 月度账本路径；空=data/llamaparse-quota.json
+  #   remote_pdf: true         # 远程 PDF URL 走 source_url
+  #   disable_cache: false
+  #   timeout_sec: 180         # 单次 HTTP 请求超时；用于区分大文件上传/网络与上游处理慢
+  #   max_wait_sec: 600        # 单任务最长等待；超时归因为服务端处理慢
   # 实验性：PDFium 动态库文本后端（可选）
   # 把 pdfium.dll（Windows）或 libpdfium.so（Linux）放到 exe 同目录即可；
   # 动态库按需加载，缺失/加载失败时自动回退纯 Go 解析，不影响默认行为。

@@ -103,7 +103,7 @@ func TestParseLocalPDF_SuccessUnchanged(t *testing.T) {
 func TestParseLocalPDF_OCRStillUsedForNoText(t *testing.T) {
 	engine := &stubEngine{pdfErr: errors.New("no text extracted")}
 	spy := &spyMineru{hasToken: true}
-	fetcher := &Fetcher{engine: engine, mineru: spy, mineruOCR: true}
+	fetcher := withMineruOCR(&Fetcher{engine: engine, mineru: spy, mineruOCR: true}, spy, true, false)
 	result, err := fetcher.parseLocalPDF(context.Background(), "x.pdf")
 	if err != nil {
 		t.Fatalf("OCR fallback failed: %v", err)

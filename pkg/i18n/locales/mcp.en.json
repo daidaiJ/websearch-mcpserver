@@ -28,6 +28,7 @@
   "mcp.tool.pdf_parser.ocr": " Falls back to MinerU OCR when no local text can be extracted (scanned or image-only PDFs).",
   "mcp.tool.pdf_parser.remote": " Remote URLs matching the PDF address rules are parsed by MinerU precise mode first.",
   "mcp.tool.pdf_parser.crop": " When the original exceeds the page limit or the source URL is rejected by MinerU, the selected pages are cropped locally and uploaded in batches, with live batch progress.",
+  "mcp.tool.pdf_parser.llamaparse": " With a LlamaParse token, local scans and remote PDFs participate in pdf_parser.ocr_providers order; providers whose monthly quota is exhausted are skipped before any request and the next one is tried.",
   "mcp.tool.pdf_parser.wait": " MinerU waiting time is adjustable via wait_seconds (0-1800 s, 300 s per task by default); when a task_ref is returned, omit path/pages to query the original task, which is polled once and never resubmitted.",
   "mcp.tool.pdf_parser.scope": " Scope: PDF only; for fetching web page text use cleanfetch.",
   "mcp.tool.search_history.desc": "Local search history tool (experimental, usefulness still under evaluation; FTS5 full-text matching over past queries and result titles/snippets). Omit query to list recent history in reverse chronological order.",

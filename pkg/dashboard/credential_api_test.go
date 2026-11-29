@@ -38,7 +38,7 @@ type credentialAPIView struct {
 var credentialTestNames = []string{
 	"BAIDU_SK", "TAVILY_SK", "EXA_API_KEY", "ANYSEARCH_API_KEY", "DOUBAO_SEARCH_API_KEY",
 	"TENCENTCLOUD_WSA_APIKEY", "TINYFISH_API_KEY", "KEENABLE_API_KEY", "GITHUB_TOKEN", "JINA_API_KEY",
-	"MINERU_TOKEN", "LLM_API_KEY", "SEMANTIC_SCHOLAR_API_KEY", "OPENALEX_API_KEY", "UNPAYWALL_EMAIL",
+	"MINERU_TOKEN", "LLAMA_CLOUD_API_KEY", "LLM_API_KEY", "SEMANTIC_SCHOLAR_API_KEY", "OPENALEX_API_KEY", "UNPAYWALL_EMAIL",
 }
 
 func credentialFixture(t *testing.T, yaml string) (func() *config.Config, string) {
@@ -240,7 +240,7 @@ func TestCredentialCatalogEnvironmentMutationAndReadOnlyAuth(t *testing.T) {
 	t.Setenv("WEBSEARCH_TOKEN", auth)
 	mux := credentialMux(load())
 	view := readCredentialAPI(t, mux)
-	if len(view.Credentials) != 16 || view.PendingRestart || view.Revision == "" {
+	if len(view.Credentials) != 17 || view.PendingRestart || view.Revision == "" {
 		t.Fatal("credential catalog or running baseline is incomplete")
 	}
 	authStatus := view.Credentials["WEBSEARCH_TOKEN"]

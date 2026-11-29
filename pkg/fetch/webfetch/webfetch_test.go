@@ -13,9 +13,18 @@ import (
 	"websearch/pkg/config"
 	"websearch/pkg/errcode"
 	"websearch/pkg/fetch/mineru"
+	"websearch/pkg/fetch/pdfocr"
 
 	webfetch "github.com/daidaiJ/go-webfetch"
 )
+
+func withMineruOCR(f *Fetcher, spy *spyMineru, local, remote bool) *Fetcher {
+	f.ocr = pdfocr.NewManager(newMineruOCRProvider(spy, local, remote))
+	if len(f.ocrOrder) == 0 {
+		f.ocrOrder = []string{"mineru"}
+	}
+	return f
+}
 
 func newTestFetcher(t *testing.T) *Fetcher {
 	t.Helper()
@@ -360,7 +369,7 @@ func TestFetch_MineruOnlyForPDFURL(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			spy := &spyMineru{hasToken: tt.hasToken}
-			f := &Fetcher{engine: &stubEngine{}, mineru: spy, mineruRemotePDF: tt.mineruRemotePDF}
+			f := withMineruOCR(&Fetcher{engine: &stubEngine{}, mineru: spy, mineruRemotePDF: tt.mineruRemotePDF}, spy, false, tt.mineruRemotePDF)
 			_, err := f.Fetch(context.Background(), tt.rawURL)
 			if err != nil {
 				t.Fatalf("Fetch failed: %v", err)
@@ -374,7 +383,7 @@ func TestFetch_MineruOnlyForPDFURL(t *testing.T) {
 
 func TestFetchPDFWithPages_PassesMinerUPages(t *testing.T) {
 	spy := &spyMineru{hasToken: true}
-	f := &Fetcher{engine: &stubEngine{}, mineru: spy, mineruRemotePDF: true}
+	f := withMineruOCR(&Fetcher{engine: &stubEngine{}, mineru: spy, mineruRemotePDF: true}, spy, false, true)
 	result, err := f.FetchPDFWithPages(context.Background(), "https://example.com/doc.pdf", []int{2, 4}, 20)
 	if err != nil {
 		t.Fatal(err)
@@ -390,7 +399,7 @@ func TestFetchPDFWithPages_PassesMinerUPages(t *testing.T) {
 func TestFetchPDFWithPages_ReportsMinerUPageLimitForLocalCrop(t *testing.T) {
 	for _, want := range []error{mineru.ErrPageLimit, mineru.ErrRemoteURLRejected} {
 		spy := &spyMineru{hasToken: true, parseURLErr: want}
-		f := &Fetcher{engine: &stubEngine{}, mineru: spy, mineruRemotePDF: true}
+		f := withMineruOCR(&Fetcher{engine: &stubEngine{}, mineru: spy, mineruRemotePDF: true}, spy, false, true)
 		_, err := f.FetchPDFWithPages(context.Background(), "https://example.com/doc.pdf", []int{201}, 20)
 		if !errors.Is(err, want) {
 			t.Fatalf("expected retryable MinerU error %v, got %v", want, err)

@@ -128,6 +128,9 @@ func registerTools(server *mcp.Server, conf config.Config) {
 			pdfDesc += i18n.T("mcp.tool.pdf_parser.remote")
 			pdfDesc += i18n.T("mcp.tool.pdf_parser.crop")
 		}
+		if conf.PDFParser.LlamaParse.Enabled() {
+			pdfDesc += i18n.T("mcp.tool.pdf_parser.llamaparse")
+		}
 		pdfDesc += i18n.T("mcp.tool.pdf_parser.wait")
 		pdfDesc += i18n.T("mcp.tool.pdf_parser.scope")
 		addTool(server, &mcp.Tool{

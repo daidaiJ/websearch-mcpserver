@@ -619,7 +619,7 @@ type PDFParserConfig struct {
 	// 请求页码超出该上限时触发本地 qpdf 裁切后分批上传，而不是直接拒绝。
 	MinerUPageLimit int `mapstructure:"mineru_page_limit"`
 	// MinerUPageBatchSize 本地裁切后的自动分批大小：0 = 不分批（超出单任务上限即拒绝）；
-	// 10-200 = 每批页数，超出上限的页码切成多个任务串行提交（MinerU 每账号每天 2000 页优先级额度，不并发）。
+	// 10-200 = 每批页数，超出上限的页码切成多个任务串行提交（MinerU 免费档每天 1,000 页最高优先级，不并发）。
 	// 1-9 视为 0，超过 200 收敛到 200。
 	MinerUPageBatchSize int `mapstructure:"mineru_page_batch_size"`
 	// MinerUPageBudget 单次 pdf_parser 调用允许 MinerU 解析的页数预算（跨分批累计）。
@@ -627,9 +627,42 @@ type PDFParserConfig struct {
 	// 正数可放宽（如 1200 允许两批）或收紧。预算耗尽时返回已解析部分并提示续读页码。
 	MinerUPageBudget int `mapstructure:"mineru_page_budget"`
 
+	// OCRProviders 云端 PDF OCR 供应商优先级。空 = 按 mineru → llamaparse
+	// 的旧行为顺序（仅在配置了对应 Token/OCR 时启用）。额度耗尽的供应商
+	// 会在发请求前跳过，自动尝试下一个。
+	OCRProviders []string `mapstructure:"ocr_providers"`
+
+	// LlamaParse（LlamaCloud）精准解析供应商。
+	LlamaParse LlamaParseConfig `mapstructure:"llamaparse"`
+
 	// PDFium 可选动态库文本后端（实验性）。省略 enabled 时自动检测，
 	// 库不存在则保持默认纯 Go 行为。
 	PDFium PDFiumConfig `mapstructure:"pdfium"`
+}
+
+// LlamaParseConfig 控制 LlamaParse v2 Parse API 供应商。
+// 免费档每月 10,000 credits；Cost-effective 每页 3 credits。
+type LlamaParseConfig struct {
+	Token   string `mapstructure:"token"`   // 或环境变量 LLAMA_CLOUD_API_KEY / LLAMAPARSE_TOKEN
+	Tier    string `mapstructure:"tier"`    // fast / cost_effective(默认) / agentic / agentic_plus
+	Version string `mapstructure:"version"` // 默认 latest；生产建议固定日期版本
+	// MonthlyCredits 本端每月 credits 上限：省略 = 10000（免费档）；
+	// 0 或负数 = 不限制（显式承担超额费用）。
+	MonthlyCredits *int `mapstructure:"monthly_credits"`
+	// ReserveCredits 每次请求保留的安全余量（credits），默认 0。
+	ReserveCredits int `mapstructure:"reserve_credits"`
+	// StatePath 月度账本落盘路径；空 = exe 同目录 data/llamaparse-quota.json。
+	StatePath string `mapstructure:"state_path"`
+	// RemotePDF 远程 PDF URL 走 source_url，默认 true。
+	RemotePDF *bool `mapstructure:"remote_pdf"`
+	// DisableCache 关闭 LlamaParse 48h 结果缓存，默认 false。
+	DisableCache bool `mapstructure:"disable_cache"`
+	// TimeoutSec 单次 HTTP 请求超时（上传/创建/轮询），默认 180 秒。
+	// 大文件上传慢时调大；超时可与上游 413/处理超时区分归因。
+	TimeoutSec int `mapstructure:"timeout_sec"`
+	// MaxWaitSec 单任务最长等待时间，默认 600 秒。
+	// 任务已受理但超过该时间仍在排队/解析，归因为服务端处理慢。
+	MaxWaitSec int `mapstructure:"max_wait_sec"`
 }
 
 // PDFiumConfig 控制可选的 PDFium 动态库文本后端。
@@ -739,6 +772,146 @@ func (c PDFParserConfig) GetMinerUPageBudget() int {
 		return c.MinerUPageBudget
 	}
 	return c.GetMinerUPageLimit()
+}
+
+// OCRProviderOrder 返回云端 PDF OCR 供应商的尝试顺序。
+// 未显式配置时保持旧行为：MinerU 在前、LlamaParse 在后；只列出已启用的供应商。
+func (c PDFParserConfig) OCRProviderOrder() []string {
+	if len(c.OCRProviders) > 0 {
+		out := make([]string, 0, len(c.OCRProviders))
+		seen := make(map[string]bool, len(c.OCRProviders))
+		for _, raw := range c.OCRProviders {
+			name := normalizeOCRProvider(raw)
+			if name == "" || seen[name] {
+				continue
+			}
+			seen[name] = true
+			out = append(out, name)
+		}
+		return out
+	}
+	var out []string
+	if c.MinerUEnabled() {
+		out = append(out, "mineru")
+	}
+	if c.LlamaParse.Enabled() {
+		out = append(out, "llamaparse")
+	}
+	return out
+}
+
+func normalizeOCRProvider(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "mineru":
+		return "mineru"
+	case "llama", "llamaparse", "llama_parse", "llama-parse", "llama cloud", "llamacloud":
+		return "llamaparse"
+	default:
+		return strings.ToLower(strings.TrimSpace(raw))
+	}
+}
+
+// Enabled 返回是否配置了 LlamaParse Token。
+func (c LlamaParseConfig) Enabled() bool { return c.EffectiveToken() != "" }
+
+// EffectiveToken 优先使用配置值，其次读取 LlamaIndex 官方环境变量。
+func (c LlamaParseConfig) EffectiveToken() string {
+	if v := strings.TrimSpace(c.Token); v != "" {
+		return v
+	}
+	for _, key := range []string{"LLAMA_CLOUD_API_KEY", "LLAMAPARSE_TOKEN"} {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// GetTier 返回规范化档位，未知值回落 cost_effective。
+func (c LlamaParseConfig) GetTier() string {
+	switch strings.ToLower(strings.TrimSpace(c.Tier)) {
+	case "fast":
+		return "fast"
+	case "agentic":
+		return "agentic"
+	case "agentic_plus", "agentic-plus", "agenticplus":
+		return "agentic_plus"
+	case "cost_effective", "cost-effective", "costeffective", "":
+		return "cost_effective"
+	default:
+		return "cost_effective"
+	}
+}
+
+// CreditsPerPage 返回当前档位的每页 credits（与 LlamaParse 定价一致）。
+func (c LlamaParseConfig) CreditsPerPage() int {
+	switch c.GetTier() {
+	case "fast":
+		return 1
+	case "agentic":
+		return 10
+	case "agentic_plus":
+		return 25
+	default:
+		return 3
+	}
+}
+
+// GetVersion 返回解析版本，默认 latest。
+func (c LlamaParseConfig) GetVersion() string {
+	if v := strings.TrimSpace(c.Version); v != "" {
+		return v
+	}
+	return "latest"
+}
+
+// GetMonthlyCredits 返回本端每月 credits 上限。
+// 省略 = 10000（免费档）；0 或负数 = 不限制。
+func (c LlamaParseConfig) GetMonthlyCredits() int {
+	if c.MonthlyCredits == nil {
+		return 10000
+	}
+	if *c.MonthlyCredits <= 0 {
+		return -1
+	}
+	return *c.MonthlyCredits
+}
+
+// GetReserveCredits 返回每次请求保留的安全余量，默认 0。
+func (c LlamaParseConfig) GetReserveCredits() int {
+	if c.ReserveCredits > 0 {
+		return c.ReserveCredits
+	}
+	return 0
+}
+
+// GetTimeout 返回单次 HTTP 请求超时，默认 180 秒。
+func (c LlamaParseConfig) GetTimeout() time.Duration {
+	if c.TimeoutSec > 0 {
+		return time.Duration(c.TimeoutSec) * time.Second
+	}
+	return 180 * time.Second
+}
+
+// GetMaxWait 返回单任务最长等待时间，默认 600 秒。
+func (c LlamaParseConfig) GetMaxWait() time.Duration {
+	if c.MaxWaitSec > 0 {
+		return time.Duration(c.MaxWaitSec) * time.Second
+	}
+	return 600 * time.Second
+}
+
+// GetStatePath 返回月度账本路径；空 = exe 同目录 data/llamaparse-quota.json。
+func (c LlamaParseConfig) GetStatePath() string {
+	if v := strings.TrimSpace(c.StatePath); v != "" {
+		return v
+	}
+	return filepath.Join(ExeBaseDir(), "data", "llamaparse-quota.json")
+}
+
+// RemotePDFEnabled 返回远程 PDF URL 是否走 LlamaParse，默认 true。
+func (c LlamaParseConfig) RemotePDFEnabled() bool {
+	return c.RemotePDF == nil || *c.RemotePDF
 }
 
 // ── 代理配置 ──

@@ -129,7 +129,7 @@ func TestParseLocalPDF_PDFiumFallbackNoTextStillOCR(t *testing.T) {
 	engine := &stubEngine{pdfErr: errors.New("no text extracted")}
 	spy := &spyMineru{hasToken: true}
 	backend := &stubPDFium{err: pdfium.ErrNoText}
-	fetcher := &Fetcher{engine: engine, mineru: spy, mineruOCR: true, pdfiumBackend: backend, pdfiumMode: pdfium.ModeFallback}
+	fetcher := withMineruOCR(&Fetcher{engine: engine, mineru: spy, mineruOCR: true, pdfiumBackend: backend, pdfiumMode: pdfium.ModeFallback}, spy, true, false)
 
 	result, err := fetcher.parseLocalPDF(context.Background(), "x.pdf")
 	if err != nil {

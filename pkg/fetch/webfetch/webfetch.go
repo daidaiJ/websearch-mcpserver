@@ -15,8 +15,10 @@ import (
 	"websearch/pkg/config"
 	"websearch/pkg/errcode"
 	fetchcontent "websearch/pkg/fetch"
+	"websearch/pkg/fetch/llamaparse"
 	"websearch/pkg/fetch/mineru"
 	"websearch/pkg/fetch/pdfium"
+	"websearch/pkg/fetch/pdfocr"
 	"websearch/pkg/i18n"
 	"websearch/pkg/log"
 
@@ -79,6 +81,8 @@ type pdfiumParser interface {
 type Fetcher struct {
 	engine           fetchEngine
 	mineru           mineruParser
+	ocr              *pdfocr.Manager
+	ocrOrder         []string
 	mineruOCR        bool // 本地 PDF 库读不到文本时是否回退 MinerU OCR
 	mineruRemotePDF  bool // 远程 PDF URL 是否走 MinerU 精准 API（配置 pdf_parser.mineru_remote_pdf）
 	mineruPageBatch  int
@@ -182,6 +186,48 @@ func NewFromConfig(cfg config.CleanFetchConfig, pdfCfg config.PDFParserConfig, p
 		}
 	}
 
+	providers := make([]pdfocr.Provider, 0, 2)
+	f.ocrOrder = pdfCfg.OCRProviderOrder()
+	for _, name := range f.ocrOrder {
+		switch name {
+		case "mineru":
+			if f.mineru == nil {
+				continue
+			}
+			providers = append(providers, newMineruOCRProvider(f.mineru, pdfCfg.MinerUOCREnabled(), pdfCfg.MinerURemotePDF))
+		case "llamaparse":
+			token := pdfCfg.LlamaParse.EffectiveToken()
+			if token == "" {
+				continue
+			}
+			client := llamaparse.New(llamaparse.Config{
+				Token:          token,
+				Tier:           pdfCfg.LlamaParse.GetTier(),
+				Version:        pdfCfg.LlamaParse.GetVersion(),
+				ProxyURL:       proxyURL,
+				RequestTimeout: pdfCfg.LlamaParse.GetTimeout(),
+				PollInterval:   2 * time.Second,
+				MaxWait:        pdfCfg.LlamaParse.GetMaxWait(),
+				DisableCache:   pdfCfg.LlamaParse.DisableCache,
+			})
+			quota := pdfocr.NewMonthlyQuota(pdfCfg.LlamaParse.GetMonthlyCredits(), pdfCfg.LlamaParse.GetStatePath())
+			providers = append(providers, llamaparse.NewProvider(
+				client, quota,
+				pdfCfg.LlamaParse.CreditsPerPage(),
+				pdfCfg.LlamaParse.GetReserveCredits(),
+				pdfCfg.LlamaParse.RemotePDFEnabled(),
+			))
+			log.InfoT("log.fetch.llamaparse.enabled",
+				"tier", pdfCfg.LlamaParse.GetTier(),
+				"monthlyCredits", pdfCfg.LlamaParse.GetMonthlyCredits(),
+				"statePath", pdfCfg.LlamaParse.GetStatePath())
+		}
+	}
+	if len(providers) > 0 {
+		f.ocr = pdfocr.NewManager(providers...)
+		log.InfoT("log.fetch.pdfocr.providers_configured", "providers", strings.Join(f.ocr.Providers(), ","))
+	}
+
 	return f, nil
 }
 
@@ -195,18 +241,17 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (*Result, error) {
 		return f.parseLocalPDF(ctx, localPathFromFileURL(rawURL))
 	}
 
-	// 远程 URL：仅当配置开启且 URL 指向 PDF 文件、有 Token 时优先尝试 MinerU 精准 API
-	if f.mineru != nil && f.mineru.HasToken() && f.mineruRemotePDF && isPDFURL(rawURL) {
-		log.InfoT("log.fetch.webfetch.mineru_precise_api_matched_a_pdf", "rawURL", rawURL)
-		md, err := f.mineru.ParseURL(ctx, rawURL)
+	// 远程 PDF URL：按 ocr_providers 顺序尝试云端 OCR（额度耗尽的供应商直接跳过）
+	if f.CanUseRemotePDFOCR(rawURL) {
+		log.InfoT("log.fetch.pdfocr.remote_selected", "rawURL", rawURL)
+		result, err := f.ParseRemotePDFOCRWithPages(ctx, rawURL, nil, 0)
 		if err == nil {
-			return &Result{
-				Mode:        "inline",
-				Markdown:    md,
-				ParseEngine: "mineru-remote",
-			}, nil
+			return result, nil
 		}
-		log.InfoT("log.fetch.webfetch.mineru_precise_api_parsing_failed_falling", "err", err)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		log.InfoT("log.fetch.pdfocr.remote_failed_falling", "rawURL", rawURL, "err", err)
 	}
 
 	res, err := f.engine.Fetch(ctx, rawURL)
@@ -278,6 +323,92 @@ func isPDFURL(rawURL string) bool {
 // CanUseMinerURemotePDF reports whether this URL takes the precise MinerU route.
 func (f *Fetcher) CanUseMinerURemotePDF(rawURL string) bool {
 	return f.mineru != nil && f.mineru.HasToken() && f.mineruRemotePDF && isPDFURL(rawURL)
+}
+
+// CanUseLocalPDFOCR reports whether at least one cloud OCR provider can take a local file.
+func (f *Fetcher) CanUseLocalPDFOCR() bool {
+	return f.ocr != nil && f.ocr.AvailableFile()
+}
+
+// CanUseRemotePDFOCR reports whether at least one cloud OCR provider can take a remote PDF URL.
+func (f *Fetcher) CanUseRemotePDFOCR(rawURL string) bool {
+	return f.ocr != nil && isPDFURL(rawURL) && f.ocr.AvailableURL()
+}
+
+// PrefersMinerUArchive reports whether the configured order puts MinerU first
+// for local PDFs and a token is available for the archival route.
+func (f *Fetcher) PrefersMinerUArchive() bool {
+	if !f.CanUseMinerULocalPDF() {
+		return false
+	}
+	if len(f.ocrOrder) == 0 {
+		return true
+	}
+	return f.ocrOrder[0] == "mineru"
+}
+
+// PrimaryOCRProvider returns the first available file provider in configured order.
+func (f *Fetcher) PrimaryOCRProvider() string {
+	if f.ocr == nil {
+		return ""
+	}
+	for _, status := range f.ocr.Status() {
+		if status.Available && status.SupportsFile {
+			return status.Name
+		}
+	}
+	return ""
+}
+
+// OCRProviderStatus exposes provider availability and monthly quota for diagnostics.
+func (f *Fetcher) OCRProviderStatus() []pdfocr.Status {
+	if f.ocr == nil {
+		return nil
+	}
+	return f.ocr.Status()
+}
+
+// RemotePDFMaxSizeMB returns the largest upload limit among available remote OCR providers.
+func (f *Fetcher) RemotePDFMaxSizeMB() int {
+	if f.ocr == nil {
+		return 200
+	}
+	maxSize := 0
+	for _, status := range f.ocr.Status() {
+		if !status.Available || !status.SupportsURL {
+			continue
+		}
+		switch status.Name {
+		case "llamaparse":
+			maxSize = max(maxSize, 512)
+		default:
+			maxSize = max(maxSize, 200)
+		}
+	}
+	if maxSize == 0 {
+		return 200
+	}
+	return maxSize
+}
+
+// ParseRemotePDFOCRWithPages attempts the configured cloud OCR chain for a remote PDF.
+func (f *Fetcher) ParseRemotePDFOCRWithPages(ctx context.Context, rawURL string, pages []int, maxPages int) (*Result, error) {
+	f.beginActivity()
+	defer f.endActivity()
+	if !f.CanUseRemotePDFOCR(rawURL) {
+		return nil, errors.New(i18n.T("fetch.pdfocr.remote_not_available"))
+	}
+	res, err := f.ocr.ParseURL(ctx, rawURL, pages, maxPages)
+	if err != nil {
+		return nil, err
+	}
+	return &Result{
+		Mode:        "inline",
+		Markdown:    res.Markdown,
+		ParseEngine: res.Engine,
+		ParsedPages: res.Pages,
+		Preamble:    res.Preamble,
+	}, nil
 }
 
 // ParseMinerUPDFWithPages attempts only the precise API, so callers can choose a local fallback.
@@ -364,21 +495,22 @@ func (f *Fetcher) FetchPDFWithPages(ctx context.Context, rawURL string, pages []
 		return f.parseLocalPDFWithPages(ctx, localPathFromFileURL(rawURL), pages, maxPages)
 	}
 
-	// 远程 PDF：MinerU 精准 API 优先（与 Fetch 一致）
-	var mineruErr error
-	if f.CanUseMinerURemotePDF(rawURL) {
-		result, err := f.ParseMinerUPDFWithPages(ctx, rawURL, pages, maxPages)
+	// 远程 PDF：按 ocr_providers 顺序尝试云端 OCR（与 Fetch 一致）
+	var ocrErr error
+	if f.CanUseRemotePDFOCR(rawURL) {
+		result, err := f.ParseRemotePDFOCRWithPages(ctx, rawURL, pages, maxPages)
 		if err == nil {
 			return result, nil
 		}
 		if ctx.Err() != nil {
-			return nil, fmt.Errorf("%s: %w; %s: %w", i18n.T("fetch.webfetch.mineru_parse_failed"), err, i18n.T("fetch.webfetch.context_ended"), ctx.Err())
+			return nil, fmt.Errorf("%s: %w; %s: %w", i18n.T("fetch.pdfocr.cloud_parse_failed"), err, i18n.T("fetch.webfetch.context_ended"), ctx.Err())
 		}
+		// MinerU 页数/URL 限制需要上层下载裁切，不能只靠文本回退。
 		if errors.Is(err, mineru.ErrPageLimit) || errors.Is(err, mineru.ErrRemoteURLRejected) {
 			return nil, err
 		}
-		mineruErr = err
-		log.InfoT("log.fetch.webfetch.mineru_precise_api_parsing_failed_falling", "err", err)
+		ocrErr = err
+		log.InfoT("log.fetch.pdfocr.remote_failed_falling", "rawURL", rawURL, "err", err)
 	}
 
 	// 其余远程 URL：webfetch 管线按 Content-Type 分流到 PDF 解析，透传页选项
@@ -401,8 +533,8 @@ func (f *Fetcher) FetchPDFWithPages(ctx context.Context, rawURL string, pages []
 		res, err = f.engine.Fetch(ctx, rawURL)
 	}
 	if err != nil {
-		if mineruErr != nil {
-			return nil, fmt.Errorf("%s: %w; %s: %w", i18n.T("fetch.webfetch.mineru_parse_failed"), mineruErr, i18n.T("fetch.webfetch.text_fallback_failed"), wrapClassified(err))
+		if ocrErr != nil {
+			return nil, fmt.Errorf("%s: %w; %s: %w", i18n.T("fetch.pdfocr.cloud_parse_failed"), ocrErr, i18n.T("fetch.webfetch.text_fallback_failed"), wrapClassified(err))
 		}
 		return nil, wrapClassified(err)
 	}
@@ -420,8 +552,8 @@ func (f *Fetcher) FetchPDFWithPages(ctx context.Context, rawURL string, pages []
 	}
 	out.ParsedPages = parsedPDFPageCount(pages, maxPages, out.PageCount)
 	out.Preamble = pdfPagesPreamble(out, pages, maxPages)
-	if mineruErr != nil {
-		out.Preamble = i18n.T("fetch.webfetch.mineru_imprecise_preamble", "Err", mineruErr) + "\n\n" + out.Preamble
+	if ocrErr != nil {
+		out.Preamble = i18n.T("fetch.webfetch.cloud_ocr_imprecise_preamble", "Err", ocrErr) + "\n\n" + out.Preamble
 	}
 	return out, nil
 }
@@ -522,26 +654,26 @@ func (f *Fetcher) parseLocalPDFWithPages(ctx context.Context, localPath string, 
 		return nil, err
 	}
 
-	if f.mineru == nil || !f.mineruOCR {
+	if !f.CanUseLocalPDFOCR() {
 		return nil, fmt.Errorf("%w%s", err, i18n.T("fetch.webfetch.scanned_pdf_hint"))
 	}
 
-	log.InfoT("log.fetch.webfetch.local_pdf_library_extracted_no_text", "localPath", localPath)
-	md, mineruErr := f.mineru.ParseFileWithPages(ctx, localPath, pages, maxPages)
-	if mineruErr == nil {
-		res := &Result{
+	log.InfoT("log.fetch.pdfocr.local_selected", "localPath", localPath, "provider", f.PrimaryOCRProvider())
+	res, ocrErr := f.ocr.ParseFile(ctx, localPath, pages, maxPages)
+	if ocrErr == nil {
+		return &Result{
 			Title:       filepath.Base(localPath),
 			Mode:        "inline",
-			Markdown:    md,
-			ParseEngine: "mineru-ocr",
-		}
-		res.Preamble = mineruPageNote(pages, maxPages, true, 20)
-		return res, nil
+			Markdown:    res.Markdown,
+			ParseEngine: res.Engine,
+			ParsedPages: res.Pages,
+			Preamble:    res.Preamble,
+		}, nil
 	}
-	if errors.Is(mineruErr, mineru.ErrFileTooLarge) {
+	if errors.Is(ocrErr, mineru.ErrFileTooLarge) {
 		return nil, fmt.Errorf("%w%s", err, i18n.T("fetch.webfetch.ocr_fallback_too_large"))
 	}
-	return nil, fmt.Errorf("%w%s: %w", err, i18n.T("fetch.webfetch.ocr_fallback_failed"), mineruErr)
+	return nil, fmt.Errorf("%w%s: %w", err, i18n.T("fetch.webfetch.ocr_fallback_failed"), ocrErr)
 }
 
 func (f *Fetcher) pdfiumPrimary() bool {

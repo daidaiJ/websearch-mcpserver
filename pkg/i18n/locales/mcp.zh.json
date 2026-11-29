@@ -28,6 +28,7 @@
   "mcp.tool.pdf_parser.ocr": "本地读不到文本时回退 MinerU OCR（扫描件/图片型 PDF）。",
   "mcp.tool.pdf_parser.remote": "符合 PDF 地址规则的远程 URL 优先使用 MinerU 精准解析。",
   "mcp.tool.pdf_parser.crop": "原件超页或源 URL 被 MinerU 拒绝时自动本地裁切所选页分批上传，并实时推送分批进度。",
+  "mcp.tool.pdf_parser.llamaparse": "配置 LlamaParse Token 后，本地扫描件与远程 PDF 按 pdf_parser.ocr_providers 顺序参与；本月额度耗尽的供应商会在发请求前跳过并回退下一个。",
   "mcp.tool.pdf_parser.wait": "MinerU 等待可用 wait_seconds 调整（0-1800秒，每任务默认300秒）；返回 task_ref 时可省略 path/pages 查询原任务，默认只查一次，不重新提交。",
   "mcp.tool.pdf_parser.scope": "适用边界：仅解析 PDF；网页正文抓取请用 cleanfetch。",
   "mcp.tool.search_history.desc": "本地搜索历史检索工具（试验性，实用性待验证；FTS5 全文匹配历史查询与结果标题/摘要）。省略 query 返回最近历史（按时间倒序）。",

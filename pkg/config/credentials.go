@@ -38,6 +38,7 @@ func credentialCatalog(c *Config) []credentialFields {
 		{"GITHUB_TOKEN", "github.api_key", &c.GitHub.APIKey, &c.GitHub.TokenList},
 		{"JINA_API_KEY", "jina.api_key", &c.Jina.APIKey, nil},
 		{"MINERU_TOKEN", "pdf_parser.mineru_token", &c.PDFParser.MinerUToken, nil},
+		{"LLAMA_CLOUD_API_KEY", "pdf_parser.llamaparse.token", &c.PDFParser.LlamaParse.Token, nil},
 		{"LLM_API_KEY", "llm.api_key", &c.LLM.APIKey, nil},
 		{"SEMANTIC_SCHOLAR_API_KEY", "academic.semantic_scholar_api_key", &c.Academic.SemanticScholarAPIKey, nil},
 		{"OPENALEX_API_KEY", "academic.openalex_api_key", &c.Academic.OpenAlexAPIKey, nil},

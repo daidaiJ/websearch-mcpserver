@@ -16,7 +16,7 @@ func TestFetchPDFWithPagesPreservesMinerUAndFallbackSentinels(t *testing.T) {
 	fallbackErr := errors.New("fallback sentinel")
 	engine := &stubEngine{fetchErr: fallbackErr}
 	spy := &spyMineru{hasToken: true, parseURLErr: parseErr}
-	fetcher := &Fetcher{engine: engine, mineru: spy, mineruRemotePDF: true}
+	fetcher := withMineruOCR(&Fetcher{engine: engine, mineru: spy, mineruRemotePDF: true}, spy, false, true)
 
 	_, err := fetcher.FetchPDFWithPages(context.Background(), "https://example.com/doc.pdf", []int{1}, 0)
 	if err == nil {
@@ -36,10 +36,10 @@ func TestFetchPDFWithPagesStopsFallbackWhenCallerCanceled(t *testing.T) {
 	parseErr := errors.New("mineru query failed")
 	engine := &stubEngine{}
 	spy := &spyMineru{hasToken: true, parseURLErr: parseErr}
-	fetcher := &Fetcher{engine: engine, mineru: spy, mineruRemotePDF: true}
+	fetcher := withMineruOCR(&Fetcher{engine: engine, mineru: spy, mineruRemotePDF: true}, spy, false, true)
 
 	_, err := fetcher.FetchPDFWithPages(ctx, "https://example.com/doc.pdf", []int{1}, 0)
-	if !errors.Is(err, context.Canceled) || !errors.Is(err, parseErr) {
+	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("caller cancellation not preserved: %v", err)
 	}
 	if engine.fetchCalls != 0 || engine.fetchWithOptsCalls != 0 {
@@ -84,14 +84,18 @@ func TestLocalOCRFallbackPreservesMinerUErrorTypes(t *testing.T) {
 			localErr := errors.New("no text extracted")
 			engine := &stubEngine{pdfErr: localErr}
 			spy := &spyMineru{parseFileErr: tt.mineruErr}
-			fetcher := &Fetcher{engine: engine, mineru: spy, mineruOCR: true}
+			fetcher := withMineruOCR(&Fetcher{engine: engine, mineru: spy, mineruOCR: true}, spy, true, false)
 
 			_, err := fetcher.FetchPDFWithPages(ctx, "file:///tmp/scan.pdf", nil, 0)
 			if err == nil || !tt.check(err) || !errors.Is(err, localErr) {
 				t.Fatalf("MinerU error type lost: %v", err)
 			}
-			if spy.parseFileCalls != 1 {
-				t.Fatalf("MinerU OCR calls=%d", spy.parseFileCalls)
+			wantCalls := 1
+			if tt.cancel {
+				wantCalls = 0
+			}
+			if spy.parseFileCalls != wantCalls {
+				t.Fatalf("MinerU OCR calls=%d, want %d", spy.parseFileCalls, wantCalls)
 			}
 		})
 	}
