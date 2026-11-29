@@ -429,7 +429,9 @@ StackExchange / Wikipedia / arXiv 同样走站点特判：StackExchange 问题�
 
 远程 PDF 或无 Token 的本地文本提取省略 `pages` 时，请求前 `pdf_parser.max_pages`（默认 20）页。PDF 文本提取会报告已知总页数和截断情况；MinerU 不保证返回原文件总页数。远程 MinerU 精准 API 优先使用 `page_ranges`（单任务页数上限默认 600，对齐 MinerU 官方限制，可用 `pdf_parser.mineru_page_limit` 调整）；MinerU 对原件页数超限或源 URL 被拒会直接拒绝任务，此时服务下载原件，用 qpdf 裁出所需页面并上传子 PDF；主动请求超出单任务上限的页码（需调大 `pdf_parser.max_pages`，默认 20 会先拦下超宽请求）同样走该路径（原件下载上限 200MB，子文件仍须符合 MinerU 的 200MB / 600 页限制）。`pdf_parser.mineru_page_batch_size`（10-200，0=不分批）开启后超出单任务上限的页码会切成多批串行提交，累计页数受 `pdf_parser.mineru_page_budget` 预算约束，预算耗尽返回已解析部分并提示续读页码。分批全程经 MCP progress notification 推送逐批进度（下载原件、每批开始/完成），agent 无需整批盲等。结果会说明原页数与重新编号，并给出完整 ZIP 地址；Markdown 中的 `images/` 相对路径须与 ZIP 中图片一起使用。扫描件 OCR 的 Agent 轻量 API 会先裁出所需页面再上传，单次最多 20 页且子文件最多 10MB；它只提供 Markdown，不能保证相对图片资源可取回。独立运行二进制需安装 qpdf，项目 Docker 镜像已包含。
 
-**解析策略**：本地 PDF 有 Token 时采用精准归档；没有 Token 时先提取文本，无文本层且开启 `mineru_ocr` 时回退轻量 OCR。关闭 `mineru_ocr` 不会禁止有 Token 的精准上传。
+**LlamaParse 供应商**：配置 `pdf_parser.llamaparse.token` 后，本地扫描件与远程 PDF 按 `pdf_parser.ocr_providers` 顺序参与。默认 `mineru → llamaparse`；把 `llamaparse` 放第一可优先使用 CE 档（默认 3 credits/页，免费档 10,000 credits/月）。用户可用 `llamaparse.monthly_credits` 自设月度上限（0 或负数 = 不限制），账本按 UTC 自然月落盘；额度耗尽的供应商在发请求前跳过。Key 获取：登录 https://cloud.llamaindex.ai/ → 左侧 API Key → Generate New Key → 命名并 Create new key。错误会区分上游 402 额度不足、429 限流（带 Retry-After）、413 文件体积、上传超时/连接重置、任务受理后处理超时；429/5xx/超时会有 30–60 秒短期冷却，冷却期内自动尝试下一家。
+
+**解析策略**：本地 PDF 有 Token 时采用精准归档；没有 Token 时先提取文本，无文本层且开启 `mineru_ocr` 或有可用 LlamaParse 时回退云端 OCR。关闭 `mineru_ocr` 不会禁止有 Token 的精准上传，也不会禁止已配置的 LlamaParse。
 - `mineru_ocr: true`：扫描件 / 图片型 PDF 的 OCR 回退（Agent 轻量 API，≤10MB、单次最多 20 页）
 - `mineru_token`：远程 URL 精准解析 API（≤200MB/600页）；也可与 OCR 回退共用
 - 获取 Token：https://mineru.net/apiManage

@@ -135,6 +135,7 @@ pkg/
 | TinyFish / Keenable 供应商（2026-10-24 接入） | TinyFish 仅 Key 档（免费搜索 12000 次/天、fetch 1000 URL/天，00:00 UTC 重置，国内直连实测无需代理）；Keenable 未配 Key 自动走 public 免 Key 端点（`X-Keenable-Title` 标识，按出口 IP 限流） | 均已注册（`tinyfish.*` / `keenable.*`）；两者默认不进 `apipool.engines`，hybrid 中 TinyFish 有 Key 即参与、Keenable 的 public 档需显式 `enabled: true` 才参与（质量待观察）；fetch 能力并入 cleanfetch 远端抓取链（沿用 `mcp_hub.fetch_mode`） |
 | `search_history` 本地历史（2026-10-24 接入，试验性） | smartsearch 成功后落本地 SQLite（FTS5），`search_history` MCP 工具全文检索；数据不出网，默认保留 30 天 | `search_history.enabled` 零值 = 不建库、不注册工具；实用性待真机确认，确认有价值后再转正式工具 |
 | PDFium DLL 文本后端（2026-11-14 接入，实验性） | purego 懒加载 `pdfium.dll` / `libpdfium.so` / `libpdfium.dylib`；Release 整包、GHCR 镜像、MCPB 与 npm 平台包都携带固定 `chromium/8152` 标准库（分别位于 `third_party/pdfium/<架构>/`、`/app/third_party/pdfium/<架构>/`、`server/third_party/pdfium/<架构>/`、`bin/third_party/pdfium/<架构>/`）；`pdf_parser.pdfium` 省略 enabled = 库存在才启用 fallback，`mode: primary` 可设为本地默认；34 条病态输入无挂死/panic，20p warm DLL 9.15ms vs ledongthuc 2.40ms；Linux `.so` 与真实 PDF 长跑未验证 | 默认 auto 只在库存在时启用；C 层 SIGSEGV 无法 recover，生产需 worker 隔离；wasm 退路冷启动 4.17s、峰值 503MB，勿当生产方案；CI 下载失败应让对应发布流程失败，不要静默跳过 PDFium |
+| LlamaParse CE 云端 OCR（2026-11-29 接入） | v2 Parse API（上传 / `source_url` / 轮询），CE 3 credits/页；默认顺序 MinerU → LlamaParse，额度耗尽/冷却/未配置在发请求前跳过；月账本 UTC 重置、用户自设 `monthly_credits`；上传超时与 job 超时分别归因；直连常规文件可用，大文件上传建议代理 | 默认关闭，仅配 `llamaparse.token` 后参与；不要恢复 qpdf 压缩门槛，病态 PDF 透传给上游用 413/超时判定；`MarkExhausted` 后购买 credits 需删账本或等新月 |
 | 国际化（i18n，2026-10-25 治理） | `language: auto|zh|en` 覆盖日志 / MCP 工具描述与参数 Schema / 控制中心 / 工具返回内容四面（八域）；文案住 `pkg/i18n/locales/<域>.<语言>.json`，go-i18n + x/text 运行时，审计测试 `pkg/i18n/catalog_test.go` 双向比对代码引用与目录条目 | 新增文案只动 JSON + 用 key，勿在调用点写裸字符串；MCP 描述注册时固化、改语言需重启；HTTP 面按 `Accept-Language` 每请求协商；工具返回内容只治理本服务自产文案（外部内容与 `format_md.go` 骨架不动）；改错误文案必须同步核对三处关键词判类 |
 | GitHub（2026-10-24 接入） | `api.github.com` 国内直连可达无需代理；匿名 search 10/min、core 60/h，PAT 提额 search 30/min、core 5000/h（官方 docs 核对）；github.com HTML 是 JS 渲染抓不到，搜索与 cleanfetch 仓库/blob 特判均优先走 REST API（`blob` 走 contents API 取原文——raw.githubusercontent CDN 国内无代理不可达，勿改回），API 失败自动回退（搜索回 Bing `site:github.com`，抓取回 webfetch → Jina 链）；code search 要求认证不做 | 已注册（`github.enabled`，默认关闭；`github.api_key`/`token_list` 配 PAT，env `GITHUB_TOKEN`）；限流冷却取 Retry-After / x-ratelimit-reset；EngineAdapters.GitHub 收接口类型（typed-nil 陷阱见 InitGithubEngine 注释） |
 | Reddit（2026-10-24 评审后整线放弃） | 浏览器 UA 全拦（HTML/.json/api 均 403），`.rss` 用脚本 UA 可达但 PullPush 被 Cloudflare 挡死；官方 2026-09-30 公告：新公共 API 申请 2026-10-31 截止、RSS 2026-11-13 全线停、未注册 app 2027-01-12 移除、公共 Data API 2027-03 终止 | 两条候选通道（OAuth script app / RSS 兜底）均在死线上，收益期 < 5 个月，不立项；OAuth 调研结论留档 docs/optimization-roadmap.md N7，上游重开（Devvit/普适免费档）再议 |
@@ -206,6 +207,7 @@ docker build -t websearch-mcpserver .
 
 - 最新正式发布：`v3.11.0`（Release + GHCR + MCP Registry + npm 六包）；React 控制中心、外挂 UI / `no_ui`、PR #35 / #36 / #37、额度热路径优化与 go-webfetch v0.3.0 随该版本落地。
 - `v3.10.9` 之后的改动按功能聚合：控制中心后端与 React 控制台（@MattLYT，PR #35 / #36）、混合检索并行与学术缓存修复（@MattLYT，PR #37）、cleanfetch 代码块保留、额度准入退出热路径、控制中心外挂 UI 与 `no_ui` 构建、README 亮色配图。
+- 未发布：LlamaParse CE 作为第二 PDF OCR 供应商（`pkg/fetch/pdfocr` 抽象 + 月积分账本 + 上传/任务超时归因 + 控制中心月额度字段），golden case 结果见 `docs/pdf-parser-providers.md`。
 - 全新部署首次 `start` / `install` 会生成默认启用的 `dashboard.yaml`；已有配置不迁移。`dashboard.enabled:false` 跳过控制中心后端，`dashboard.ui.enabled:false` 只保留 API，`-tags no_ui` 从二进制移除前端资产。
 
 ### 待验证
@@ -218,6 +220,7 @@ docker build -t websearch-mcpserver .
 - [ ] 控制中心英文六页真实浏览器走查
 - [ ] i18n 工具返回内容在 `language: en` 下真机走查（smartsearch / cleanfetch / pdf_parser / file_search / search_history）
 - [ ] 新引擎/新工具真实链路长期回归：验证码页频率、AnySearch 匿名档阈值、Google News 回源失败率、search_history 写入与 FTS 命中率
+- [ ] LlamaParse 真实链路长期回归：9.7MB+ 病态 PDF 直连/代理稳定性、429 与 5 并发表现、`job.usage.credits` 延迟窗口、扫描件批量质量
 - [ ] 平台整包真机走查剩余部分：按包内 README 启动，安装 `skills/websearch-mcp` 并确认工具清单与项目标签
 - [ ] `log_level` 与失败留痕真机复验：`error` 下无 info/debug 落盘，并发失败有 `search_failed` / `smartsearch_failed`
 

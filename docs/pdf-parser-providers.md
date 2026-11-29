@@ -1,31 +1,32 @@
-# PDF 解析多供应商：LlamaParse 兜底与额度冷却
+# PDF 解析多供应商：LlamaParse 接入与质量评估
 
-状态：草案（未实现）
-日期：2026-11-25
+状态：已实现（2026-11-29）
+实现范围：`pkg/fetch/pdfocr`（供应商抽象 + 月度账本）、`pkg/fetch/llamaparse`（v2 API + Provider）、`pkg/fetch/webfetch`（路由与回退）、`mcp/tool_pdf.go`（工具入口）
 
 ## 1. 定位
 
-LlamaParse 作为 MinerU 限流或额度不足时的第二云端解析供应商，默认关闭。首期只覆盖远程 PDF URL；本地整本精准归档继续走 MinerU，本地文本路径继续走 ledongthuc / PDFium。
+LlamaParse 作为 MinerU 之外的第二云端解析供应商，默认关闭，配置 Token 后参与。它覆盖两条路径：
 
-它解决的是可用性问题：MinerU 返回 429、队列满或额度耗尽时，`pdf_parser` 仍有一次云端解析机会，而不是直接降级到质量较差的本地文本。LlamaParse 不替代 MinerU 的主力位置，也不参与本地归档产物（ZIP、图片、任务断点）的生成。
+- 远程 PDF URL：按 `pdf_parser.ocr_providers` 顺序尝试，额度耗尽的供应商在发请求前跳过。
+- 本地扫描件：本地文本库与 PDFium 都读不到文本时，按同一顺序尝试云端 OCR。
 
-## 2. 供应商能力与成本
+本地整本精准归档仍只走 MinerU（ZIP、图片、断点续传）；LlamaParse 只返回 Markdown，不参与归档产物。默认顺序是 `mineru → llamaparse`，把 `llamaparse` 放第一即可优先使用 LlamaParse。
+
+## 2. 能力与成本
 
 | 项 | LlamaParse |
 |---|---|
-| 免费档 | Pay as you go，$0/月，10,000 credits/月，组织级共享，月底清零 |
-| 超额 | 按 $1.50/1k credits 购买；Pro $500/月含 400K credits |
-| 并发 | 方案表 5 个 Parse 任务；Pro 20，Enterprise 100 |
+| 免费档 | 10,000 credits/月，组织级共享，月底清零 |
+| 并发 | 免费档 5 个 Parse 任务 |
 | 每页 credits | `fast` 1、`cost_effective` 3、`agentic` 10、`agentic_plus` 25 |
 | 缓存 | 相同请求 48 小时内命中缓存不计费 |
 | 单任务限制 | 512MB、10,000 页、130+ 格式 |
-| 远程输入 | `POST /api/v2/parse` 支持 `source_url` 或 `file_id`，二选一 |
-| 本地输入 | `POST /api/v2/parse/upload`，multipart 的 `file` + `configuration` JSON |
-| 结果 | `GET /api/v2/parse/{job_id}?expand=markdown_full,usage` |
-| 版本 | v2 必填 `tier` + `version`；生产固定日期版本，`latest` 只用于联调 |
-| 限流 | 创建任务 500 次/10s，查询 80 次/s；429 不带 `Retry-After` |
+| 远程输入 | `POST /api/v2/parse`，`source_url` 或 `file_id` 二选一 |
+| 本地输入 | `POST /api/v2/parse/upload`，multipart `file` + `configuration` JSON |
+| 结果 | `GET /api/v2/parse/{job_id}?expand=markdown,usage`，Markdown 在顶层 `markdown.pages[]` |
+| 版本 | v2 必填 `tier` + `version`；生产建议固定日期版本 |
 
-按 `pdf_parser.max_pages` 默认 20 页/次折算：
+按 `max_pages` 默认 20 页/次折算：
 
 | 档位 | credits/页 | 10K 免费≈页数 | 20 页/次≈调用次数 |
 |---|---:|---:|---:|
@@ -34,183 +35,177 @@ LlamaParse 作为 MinerU 限流或额度不足时的第二云端解析供应商�
 | `agentic` | 10 | 1,000 | 50 |
 | `agentic_plus` | 25 | 400 | 20 |
 
-免费额度按 `agentic` 折算约 1,000 页/月。它适合做兜底，不能承担高频主力流量。
+MinerU 官方免费档为每天 1,000 页最高优先级，超出后进入低优先级队列；项目早期的“2,000 页/天”注释已过时。
 
-## 3. 额度查询：能查到什么，查不到什么
+## 3. Golden case 质量对照（2026-11-29）
 
-截至 2026-11-25，LlamaCloud 的公开 OpenAPI（`https://api.cloud.llamaindex.ai/api/openapi.json`）提供 Beta 用量接口，但没有“剩余 credits / 余额”端点。
+三个小样本，覆盖数字版中文、扫描版中文、英文双栏论文；每个样本检查 25 个关键事实/结构点。
 
-| 能力 | 端点与字段 | 结论 |
+| 样本 | LlamaParse Fast | LlamaParse CE | MinerU Flash（Agent） | MinerU VLM（精准） | 本地 OCRia-nano + LiteParse |
+|---|---|---|---|---|---|
+| 中文数字版（1 页，表格+公式+页眉页脚） | 25/25；表头行丢失，页眉页脚保留 | 25/25；5/5 表头单元格，LaTeX 公式，页眉页脚移除；多出 1 个伪标题 | 25/25；表头塌成 1 格，数字被拆开（`135. 2`） | 25/25；表头与公式正确，页眉页脚移除 | 25/25；Markdown 表格 5/5，公式被拍平但内容正确 |
+| 中文扫描件（同页 200 DPI 灰度） | 10/25；中文乱码，只剩数字/表格值，不可用 | 25/25；与数字版输出几乎一致，最佳 | 24/25；`×_i` OCR 错误，表头塌陷 | 25/25；表格/公式正确，轻微标点问题 | 21/25；章节号丢失，公式损坏（`W1%x1`），表格数字带空格 |
+| 英文 BERT 论文 5–6 页（双栏、图、公式） | 文本/表格可用；图注变正文，`P_i` 公式损坏，无版面理解 | 结构最佳；两行表头与计数分离，LaTeX 公式，下标保留，图 2 重建为 HTML 表 | 表格/公式正确；计数并入表头 | 表格/公式正确；正文丢失 `BERT_BASE` 下标，图片为占位 | token 召回最高；图 2 误判为宽表并重复，`P_i` 公式损坏 |
+
+结论：
+
+- `cost_effective` 是质量与成本的平衡点，扫描件和英文论文均达到可用/最佳；`fast` 只适合数字版纯文本，扫描件不可用。
+- MinerU VLM 与 LlamaParse CE 质量接近；MinerU Flash 便宜但有表头与数字间距问题。
+- 本地 nano 在干净扫描件上可用但结构不稳，且把图误判为表；适合离线兜底，不适合作为默认。
+- CE 每页 3 credits，10K 免费档约 3,333 页/月；作为 MinerU 的兜底足够。
+
+### 3.1 延迟与成本
+
+| 管线 | 单文档延迟 | 成本 |
 |---|---|---|
-| 已消耗 credits 聚合 | `GET /api/v1/beta/usage-metrics/aggregate`，必填 `organization_id`、`group_by`，可选 `project_id`、`day_on_or_after`、`day_on_or_before`、`event_types`；响应 `buckets[].total_credits` | 可查（Beta） |
-| 用量明细 | `GET /api/v1/beta/usage-metrics`，返回 `UsageMetric.credits`、`value`、`day`、`event_type`、`project_id`、`organization_id` | 可查（Beta，分页） |
-| 单任务实际 credits | `GET /api/v2/parse/{job_id}?expand=usage`，返回 `job.usage.credits` | 可查，但任务完成初期可能为 `null` |
-| 剩余余额 | OpenAPI 无对应端点；`Organization` / `Project` schema 没有 credits 字段 | 查不到 |
-| 套餐额度、购买 credits、重置日期 | UI 的 Plan & Credits 可见，API 未暴露 | 查不到 |
+| LlamaParse Fast | 1.4–4.3s | 1 credit/页 |
+| LlamaParse CE | 4.3–5.0s | 3 credits/页；PAYG $4.50/1k 页 |
+| MinerU Flash | 6.5–7.4s | 免费、无 Token，≤10MB/20 页，仅 Markdown |
+| MinerU VLM | 9.1–24.5s | 1,000 页/天优先额度，≤200MB/200 页 |
+| 本地 OCRia-nano | 0.6–1.4s/文档，OCR 约 0.4–0.7s/页 | 零边际成本，模型 60–75MB |
 
-因此额度判断采用“本地账本为主，用量接口校准”：
+### 3.2 本地 OCRia-nano / LiteParse 结论
+
+本地 nano 的收益是零成本、离线、低延迟；代价是结构识别不稳、图/公式误判，以及许可证限制：OCRia-nano 使用修改版 Open RAIL-M，组织收入/融资低于 $2M 可免费使用，但任何与 LlamaParse/LlamaCloud 竞争的文档解析/OCR/抽取产品必须商用授权。本项目因此不做内置默认后端，只保留“可选离线 sidecar”路线；纯 Go 主程序不引入 ONNX 运行时。
+
+## 4. 国内直连访问性（不走代理）
+
+2026-11-29 实测 `api.cloud.llamaindex.ai`：
+
+| 场景 | 结果 |
+|---|---|
+| DNS/TCP/TLS | 可用，TLS 握手 2.1–3.5s；未认证 GET 3.4–3.8s 返回 401/404 |
+| 40KB 中文单页 CE | 2.7s，3 credits |
+| 194KB 三页 CE | 6.9s，9 credits |
+| 3.7MB 扫描件 CE | 3.1s，3 credits |
+| 9.7MB 字体膨胀 PDF CE（直连） | 首次连接被重置（WinError 10053）；重试约 95s 完成 |
+| 9.7MB 同上（系统代理） | 4.9s 完成 |
+
+结论：常规大小文件可直连；大文件上传链路不稳定，建议走系统代理。实现沿用现有 `proxyURL` / `cleanfetch.use_system_proxy`，没有单独硬编码代理。
+
+## 5. 接口抽象与路由
 
 ```text
-remaining_estimate = configured_monthly_budget
-                   - month_to_date_estimated_or_actual_consumed
+pkg/fetch/pdfocr
+  Provider: Name / Available / SupportsFile / SupportsURL / ParseFile / ParseURL / Status
+  Manager: 按顺序跳过不可用（未配置、鉴权失败、本月额度耗尽）的供应商；
+           请求失败自动尝试下一个；最终错误 errors.Join，保留各供应商哨兵错误
 ```
 
-- `configured_monthly_budget` 由配置给出，免费档默认 10,000；Pro 或购买过 credits 的账号由使用者调高。
-- 本地账本按 `organization_id + project_id + 月份` 记录预估和实际 credits。
-- 用量接口返回的 `total_credits` 用来校准本地账本；它是 Beta 接口，可能滞后，不能作为唯一依据。
-- 如果同一组织还有其他产品在消耗 credits，需按 `project_id` 或 `event_types` 过滤；具体事件类型与 Parse v2 的映射待实测。
-- 已购买 credits 在 API 中不可见。账号可能因购买额度而比本地估算更充足；也可能因其他应用消耗而更少。两种情况都以 402 作为最终兜底。
+- `pkg/fetch/webfetch/ocr_provider.go`：MinerU 适配器，包装现有客户端，不改 `pkg/fetch/mineru` 接口。
+- `pkg/fetch/llamaparse`：v2 REST 客户端 + `pdfocr.Provider`。
+- `ParseEngine` 取值：`mineru-ocr`、`mineru-remote`、`llamaparse-ocr`、`llamaparse-remote`。
+- MinerU 的 `ErrPageLimit` / `ErrRemoteURLRejected` 经 Manager 包装后仍可 `errors.Is`，上层继续走 qpdf 裁切分批。
+- 远程大小上限取可用供应商的最大值：MinerU 200MB、LlamaParse 512MB；超限由上游返回 413，再由 Manager 尝试下一家或回退文本。
 
-`organization_id` 可从 `GET /api/v1/projects` 返回的 `organization_id` 获取，也可以直接配置。
+### 5.1 多供应商负载路由策略评估
 
-## 4. 冷却状态机
-
-LlamaParse 供应商维护三个状态：
-
-| 状态 | 进入条件 | 行为 | 退出 |
+| 策略 | 优点 | 问题 | 结论 |
 |---|---|---|---|
-| `AVAILABLE` | key 已配置，`remaining_estimate >= estimate + reserve` | 允许提交解析任务 | 余额不足或 402 → `COOLDOWN`；401/配置错误 → `DISABLED` |
-| `COOLDOWN` | 预估余额不足、402、或连续任务失败 | 跳过 LlamaParse，按回退链走 MinerU 或本地；到点后允许下一次真实请求重新估算 | 估算通过 → `AVAILABLE`；仍不足 → 延长冷却 |
-| `DISABLED` | 401、key 缺失、参数错误 | 不参与回退链 | 修改配置并重启/重载 |
+| 配置优先级（当前默认） | 可预测、成本可控、用户可按质量/成本调整 | 需要用户理解两家差异 | **采用为基线** |
+| 轮询 / 加权轮询 | 负载均摊 | 两家计费与额度模型不同；LlamaParse 按页扣 credits，MinerU 免费但有日页数上限；轮询会无谓消耗付费额度 | 不采用 |
+| 成本优先（免费供应商优先） | 最大化免费额度 | MinerU 免费额度耗尽后仍会尝试并失败；扫描件质量低于 CE | 作为默认顺序的配置建议 |
+| 质量优先（LlamaParse 优先） | 扫描件/复杂版面质量最好 | 每页 3 credits，10K 免费档约 3,333 页 | 作为扫描件密集场景的可选顺序 |
+| 健康/额度感知 | 避免反复打已限流或已耗尽的供应商 | 需要错误分类与短期状态 | **叠加在优先级上采用** |
 
-### 4.1 提交前估算
+最终策略是“**配置优先级 + 能力/额度过滤 + 短期熔断**”：
 
-```text
-estimate = pages * tier_rate
-if remaining_estimate < estimate + reserve_credits:
-    enter_cooldown()
-    return ErrInsufficientCredits
-```
+1. 按 `ocr_providers` 顺序选第一个支持当前输入（本地文件/远程 URL）的供应商。
+2. 未配置 Token、被 401 禁用、本月 credits 耗尽的供应商在发请求前跳过。
+3. 429 冷却 60 秒；5xx、轮询网络错误、任务等待超时冷却 30 秒；401 禁用该客户端（需改配置/重启恢复），路由侧同时冷却 10 分钟。冷却期内不发请求，直接尝试下一家。
+4. 冷却只影响路由，不改变错误归因；最终错误仍保留“限流/额度/体积/服务端慢”的分类。
 
-- `pages` 取本次 `page_ranges` 的页数；省略页码时取 `max_pages`。
-- `tier_rate` 按当前配置档位取 1 / 3 / 10 / 25。
-- `reserve_credits` 是每次调用保留的安全余量，默认 100，避免一次任务把余额打到 0。
-- 单次页数受 `max_pages_per_call` 约束，默认 50。50 页在 `agentic` 下是 500 credits，仍留出足够余量。
+推荐配置：
 
-### 4.2 冷却时长
+- 默认/成本优先：`ocr_providers: ["mineru", "llamaparse"]`，MinerU 承担主力，LlamaParse 兜底。
+- 扫描件质量优先：`["llamaparse", "mineru"]`，CE 先处理，MinerU 兜底免费额度。
+- 大文件为主（>200MB）：LlamaParse 优先，避免 MinerU 先上传再被 413 拒绝。
 
-- `cooldown_initial` 默认 30 分钟，与现有搜索供应商的 `provider.KeyQuotaCooldown` 对齐；配额通常按日/月恢复，短冷却会让已耗尽额度被反复打上游。
-- 每次在冷却到期后仍判定不足，冷却时长翻倍，上限 `cooldown_max` 默认 6 小时。
-- 任意一次成功提交并完成解析后，冷却时长重置为初始值。
-- 到期后不主动发“探测任务”；下一次真实 `pdf_parser` 请求先做估算，够则提交，不够则继续冷却。这样可以避免探测本身消耗 credits。
-- 402 按“余额不足”处理，不重试。401 直接进入 `DISABLED`，不参与回退。
+不做自动“按文件体积/页数预测质量”的动态路由：扫描件与数字版在解析前无法可靠区分，误判会把付费额度花在纯文本 PDF 上；把选择权留给配置顺序更稳妥。
 
-### 4.3 与 MinerU 限流的配合
+## 6. 月度额度账本
 
-```text
-MinerU 精准解析
-  ├─ 成功 → 返回
-  ├─ 429 / busy / queue full / quota exhausted
-  │    ├─ LlamaParse AVAILABLE → LlamaParse
-  │    ├─ LlamaParse COOLDOWN/DISABLED → 本地文本 / PDFium
-  │    └─ LlamaParse 失败 → 本地文本 / PDFium
-  ├─ page limit / source URL rejected → 现有 qpdf 裁切与分批链路
-  └─ 其他失败 → 本地文本 / PDFium
-```
+实现位于 `pkg/fetch/pdfocr/quota.go`：
 
-首期只把 MinerU 的限流和额度耗尽作为 LlamaParse 的触发条件。页数超限和源 URL 拒绝继续走现有裁切链路，避免一次改动同时改变两条回退路径。
+- 状态 JSON `{month, used, exhausted}`，按 UTC 自然月重置，0600 原子写入。
+- 默认路径 `data/llamaparse-quota.json`，同路径在进程内共享；重启后先 load 再 roll，不会把旧账本清零。
+- 用户通过 `pdf_parser.llamaparse.monthly_credits` 自设上限：省略 = 10,000（免费档）；`0` 或负数 = 不限制（显式承担超额费用）。
+- 提交前 `Reserve(estimated_pages * credits_per_page + reserve_credits)`；`estimated_pages` 取 `len(pages)`，否则 `max_pages`，都省略时按 20 页保守估算。
+- 成功后用 `job.usage.credits` 结算；实际值缺失时按返回页数 × 档位单价。请求失败全额退回预留。
+- 402、或任务失败消息含 credit/quota 时，将账本标记为 `exhausted`；该供应商在下次请求前被跳过，直到下个 UTC 月。购买 credits 后如需本月立即恢复，停服删除 `state_path` 再启动。
 
-LlamaParse 的 `source_url` 由 LlamaCloud 抓取，本地的 URL 安全校验约束不到对方网络。只传已通过本地校验的公网 URL；需要鉴权、内网或来源不明的 PDF，下载后走上传接口。
+获取 LlamaParse Key：打开 [LlamaCloud](https://cloud.llamaindex.ai/) 登录 → 左侧 **API Key** → **Generate New Key** → 输入名称 → **Create new key**。Key 写入 `pdf_parser.llamaparse.token`，或设置 `LLAMA_CLOUD_API_KEY` / `LLAMAPARSE_TOKEN`。Token 缺失或 401 时，错误文本会附带这条指引。
 
-### 4.4 并发与刷新
-
-- LlamaParse 最多 5 个并发 Parse 任务，用 provider 级 semaphore 限制。
-- 用量接口刷新做 single-flight，默认 10 分钟一次；冷却到期时强制刷新一次。
-- 用量接口无权限或调用失败时，退回本地账本判断，不阻塞解析；失败原因记一次告警。
-- 本地账本写入与刷新串行化，避免并发请求同时读到旧余额。
-- `usage.credits` 可能延迟为 `null`：先按 `estimate` 记账，拿到实际值后再修正差额。
-
-## 5. 接入设计
-
-### 5.1 配置草案
+配置：
 
 ```yaml
 pdf_parser:
-  fallback:
-    enabled: true
-    trigger_on_mineru_rate_limit: true
+  ocr_providers: ["mineru", "llamaparse"]  # 可改为 ["llamaparse", "mineru"]
   llamaparse:
-    enabled: false
-    api_key: ""                 # 或 LLAMA_CLOUD_API_KEY
-    organization_id: ""         # 用量查询用；可从 projects 接口获取
-    tier: cost_effective
-    version: "latest"           # 生产固定日期版本
-    max_pages_per_call: 50
-    monthly_credit_budget: 10000
-    reserve_credits: 100
-    cooldown_initial: 30m
-    cooldown_max: 6h
-    usage_refresh: 10m
+    token: ""                 # 或 LLAMA_CLOUD_API_KEY / LLAMAPARSE_TOKEN
+    tier: "cost_effective"    # fast / cost_effective / agentic / agentic_plus
+    version: "latest"
+    monthly_credits: 10000    # 用户自设；0 或负数 = 不限制
+    reserve_credits: 0
+    state_path: ""            # 空 = data/llamaparse-quota.json
+    remote_pdf: true
+    disable_cache: false
+    timeout_sec: 180          # 单次 HTTP 请求超时
+    max_wait_sec: 600         # 单任务最长等待
 ```
 
-配置键在实现时按仓库现有风格落到 `PDFParserConfig`；没有 key 时保持现有行为。
+## 7. 错误归因
 
-### 5.2 代码落点
-
-- 新增 `pkg/fetch/llamaparse`：REST 客户端、任务轮询、错误分类、用量查询、额度估算。
-- `pkg/fetch/webfetch`：供应商回退链与 provider 级 semaphore；`ParseEngine` 增加 `llamaparse-remote`。
-- `mcp/tool_pdf.go`：MinerU 限流哨兵错误触发 LlamaParse；`task_ref` 增加 `llamaparse:` 命名空间。
-- `pkg/config/config.go`：配置结构、默认值、校验。
-- `pkg/cache` 或独立 SQLite 表：月度 credits 账本。
-- i18n：新增 `fetch.llamaparse.*`、`log.fetch.llamaparse.*` 和工具描述 key。
-
-### 5.3 错误映射
-
-| 上游结果 | 处理 |
+| 上游/本地结果 | 处理与错误 |
 |---|---|
-| 401 | 标记 `DISABLED`，记录配置错误，走其他供应商 |
-| 402 / `You've exceeded the maximum number of credits` | 进入 `COOLDOWN`，不重试，走其他供应商 |
-| 413 | 文件过大；不冷却，按本地文件上限处理 |
-| 422 | 参数/配置错误；不冷却，暴露错误 |
-| 429 | 请求级指数退避；不进入长冷却 |
-| 5xx / 传输错误 | 有限重试后回退；连续失败可短暂冷却 |
-| job `FAILED` | 回退；若错误消息含 credits 关键词，按 402 处理 |
-| job `CANCELLED` | 按调用方取消处理，不计供应商故障 |
+| 本地月额度不足 | 不发请求，`pdfocr.ErrQuotaExhausted`，错误含已用/上限/重置日期 |
+| 401/403 | 禁用该客户端（进程内），`llamaparse.ErrAuth`，尝试下一供应商 |
+| 402 / job FAILED 含 credit、quota | `ErrQuotaExhausted`，标记本地账本耗尽，不重试 |
+| 429 | `ErrRateLimited`，错误带 `Retry-After`，不进入长冷却 |
+| 413 | `ErrFileTooLarge`，错误带文件体积，尝试下一供应商/文本回退 |
+| 上传请求超时 | `ErrUploadTimeout`，带文件体积与 `timeout_sec`，归因为上传链路或体积 |
+| 上传连接重置/其他传输错误 | `ErrUploadFailed`，带文件体积，归因为体积/网络链路 |
+| 任务受理后超过 `max_wait_sec` | `ErrJobTimeout`，归因为服务端处理慢，上传与提交已成功 |
+| 状态查询单次超时 | `ErrPollFailed`，归因为状态接口或网络慢 |
+| 5xx | `ErrService`，有限重试后回退 |
+| job FAILED 其他消息 | 任务失败，保留脱敏后的上游消息 |
 
-## 6. 非目标
+病态 PDF（例如异常大的字体嵌入）不做事先压缩门槛：直接上传，让上游用 413/超时/处理时长给出判定；错误文本同时带体积与阶段，便于区分“body 过大/上传链路”与“服务端慢”。
+
+## 8. 安全与数据边界
+
+- 远程 `source_url` 由 LlamaCloud 抓取；本地 SSRF 防护只约束提交前的 URL 选择。需要鉴权、内网或来源不明的 PDF 应下载后上传。
+- 本地文件上传会把内容送到 LlamaCloud。官方称缓存 48 小时后永久删除；敏感文件可用 `disable_cache: true`，但会失去缓存免费额度。
+- 错误摘要经 `pkg/redact` 脱敏后写入日志或 telemetry，避免 key 出现在错误文本里。
+- 密钥值不出现在任何 HTTP 响应。
+
+## 9. 非目标
 
 - 不做 LlamaParse 本地整本归档；ZIP、图片和断点继续由 MinerU 提供。
-- 不做 LiteParse 本地 sidecar；当前 ledongthuc + PDFium 已覆盖本地文本路径。
-- 不做 PDF 供应商 round-robin；按页计费且输出形态不同，并发打多家会浪费额度并产生不一致结果。
-- 不默认开启 LlamaParse auto-reload；额度耗尽时冷却并回退，产生费用需要使用者显式配置。
+- 不做 LiteParse/OCRia-nano 内置 sidecar（见 3.2）。
+- 不做供应商 round-robin；按页计费且输出形态不同，并发打多家会浪费额度并产生不一致结果。
+- 不做“探测任务”预检额度；使用本地账本 + 402 兜底，避免探测本身消耗 credits。
 
-## 7. 安全与数据边界
+## 10. 验证与待办
 
-- 远程 `source_url` 意味着 PDF 由 LlamaCloud 抓取；本地 SSRF 防护只能约束提交前的 URL 选择，不能约束对方网络的最终解析。
-- 本地文件上传会把内容送到 LlamaCloud。官方 FAQ 称文件缓存 48 小时后永久删除；敏感文件可用 `disable_cache: true`，但会失去缓存免费额度。
-- 上传前仍执行现有大小限制和路径校验；LlamaParse 的 512MB 上限不自动放宽本服务的抓取上限。
-- 云端解析失败时保留原始错误摘要，便于区分限流、额度、文件格式和网络问题。
-- 错误摘要走 `pkg/redact` 脱敏后再写入日志或 telemetry，避免 key 或上游凭据出现在错误文本里。
+已实现单测：
 
-## 8. 验收标准
+- `pkg/fetch/pdfocr`：Manager 顺序/回退/跳过/取消；月度账本预留、结算、退款、耗尽、跨月重置、共享与持久化。
+- `pkg/fetch/llamaparse`：multipart 配置与 page_ranges、Markdown 提取、实际 credits 结算、本地额度拦截、402/401/413/429、job 超时与失败归因。
 
-- MinerU 返回 429/busy/queue full 时，一次请求内切换到 LlamaParse；LlamaParse 不可用时回退本地文本。
-- LlamaParse 预估余额不足时不发请求，直接进入冷却并回退；冷却到期后下一次真实请求重新估算。
-- LlamaParse 返回 402 时不重试，冷却时长按指数增长到上限。
-- 401 后不再调用 LlamaParse，直到配置重载。
-- 并发请求共享同一份额度账本和 single-flight 刷新，不出现同时超额提交。
-- 单元测试覆盖假时钟、假用量接口、402/401/429、冷却延长与成功重置。
-- 真实环境验证：用量接口权限、`organization_id` 获取、`total_credits` 口径、`source_url` 抓取失败分类、`usage.credits` 延迟。
+待真机长期验证：
 
-## 9. 待实测问题
+- 9.7MB 以上病态 PDF 在直连与代理下的稳定性、上传耗时分布。
+- 429 与 5 并发的真实账号表现。
+- `job.usage.credits` 从 `null` 到实际值的延迟窗口。
+- 真实扫描件批量下的 CE 质量与月度额度消耗曲线。
 
-1. 普通 API key 是否有权限调用 `/api/v1/beta/usage-metrics/*`，还是需要组织管理员权限。
-2. `total_credits` 是否包含所有 Parse 事件；同组织有其他产品时如何按 `event_types` 精确过滤。
-3. 月度重置的具体时区；API 未暴露重置日期。
-4. 购买 credits 后剩余额度无法从 API 获取，本地账本如何配置更准确。
-5. `usage.credits` 从 `null` 变为实际值的延迟窗口。
-6. 402 的完整错误消息和 job `FAILED` 场景下的额度错误特征。
-7. `source_url` 被目标站反爬、鉴权或地域限制时的错误分类。
-8. 5 并发与 429 在真实账号上的表现；是否需要更保守的本地并发上限。
-
-## 10. 参考
+## 11. 参考
 
 - LlamaParse 定价：https://www.llamaindex.ai/pricing
 - LlamaParse 计费与额度：https://developers.llamaindex.ai/llamaparse/general/billing/
-- LlamaParse 价格明细：https://developers.llamaindex.ai/llamaparse/general/pricing/
 - LlamaParse REST API：https://developers.llamaindex.ai/llamaparse/parse/guides/api-reference/
-- LlamaParse 文件与请求限制：https://developers.llamaindex.ai/llamaparse/general/limitations/
-- LlamaParse 限流：https://developers.llamaindex.ai/llamaparse/general/rate_limits/
-- LlamaCloud OpenAPI：https://api.cloud.llamaindex.ai/api/openapi.json
+- LlamaParse 限制：https://developers.llamaindex.ai/llamaparse/general/limitations/
+- OCRia-nano：https://huggingface.co/llamaindex/OCRia-nano-1
 - LiteParse：https://github.com/run-llama/liteparse
-- 现有 MinerU 接入：`pkg/fetch/mineru/client.go`、`pkg/fetch/webfetch/webfetch.go`、`mcp/tool_pdf.go`
+- 代码：`pkg/fetch/pdfocr/`、`pkg/fetch/llamaparse/`、`pkg/fetch/webfetch/ocr_provider.go`

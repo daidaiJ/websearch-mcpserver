@@ -633,6 +633,7 @@ dashboard:
 | `LLM_API_KEY` | `llm.api_key` | |
 | `LLM_SUMMARY_PROGRESS_INTERVAL` | `llm.summary_progress_interval` | |
 | `MINERU_TOKEN` | `pdf_parser.mineru_token` | MinerU 精准解析 API Token |
+| `LLAMA_CLOUD_API_KEY` / `LLAMAPARSE_TOKEN` | `pdf_parser.llamaparse.token` | LlamaParse（LlamaCloud）解析 Key；前者优先 |
 
 > Viper 的 `AutomaticEnv()` 还支持 `APP_` 前缀覆盖任意配置项。
 
@@ -714,6 +715,17 @@ dashboard:
 | `pdf_parser.mineru_page_limit` | 600 | 精准 API 单任务页数上限；请求超出时触发本地 qpdf 裁切回退 |
 | `pdf_parser.mineru_page_batch_size` | 0 | 裁切回退自动分批大小：0=不分批；10-200=每批页数（1-9 视为 0，>200 收敛到 200） |
 | `pdf_parser.mineru_page_budget` | 0 | 单次调用 MinerU 页数预算（0=等于 page_limit）；预算耗尽返回已解析部分并提示续读页码 |
+| `pdf_parser.ocr_providers` | [] | 云端 OCR 优先级（`mineru` / `llamaparse`）；省略 = MinerU → LlamaParse，仅已配置者参与；额度耗尽的供应商发请求前跳过 |
+| `pdf_parser.llamaparse.token` | "" | LlamaParse Key；也可用 `LLAMA_CLOUD_API_KEY` / `LLAMAPARSE_TOKEN` |
+| `pdf_parser.llamaparse.tier` | cost_effective | fast(1 credit/页) / cost_effective(3/页) / agentic(10/页) / agentic_plus(25/页) |
+| `pdf_parser.llamaparse.version` | latest | 解析版本；生产可固定日期版本 |
+| `pdf_parser.llamaparse.monthly_credits` | 10000 | **用户自设**每月 credits 上限；0 或负数 = 不限制（会真实产生超额费用） |
+| `pdf_parser.llamaparse.reserve_credits` | 0 | 每次请求额外保留的安全余量 |
+| `pdf_parser.llamaparse.state_path` | data/llamaparse-quota.json | 月度账本落盘路径；进程内共享，重启后沿用 |
+| `pdf_parser.llamaparse.remote_pdf` | true | 远程 PDF URL 走 `source_url` |
+| `pdf_parser.llamaparse.disable_cache` | false | 关闭 LlamaParse 48h 结果缓存 |
+| `pdf_parser.llamaparse.timeout_sec` | 180 | 单次 HTTP 请求超时（上传/创建/轮询），用于区分上传链路与上游处理慢 |
+| `pdf_parser.llamaparse.max_wait_sec` | 600 | 单任务最长等待；任务已受理但超时归因为服务端处理慢 |
 | `pdf_parser.pdfium.enabled` | 自动 | 三态：省略=自动检测（库存在则启用 fallback）；true=强制启用；false=关闭 |
 | `pdf_parser.pdfium.path` | 平台默认 | `pdfium.dll` / `libpdfium.so`；相对路径按 exe 目录、exe/third_party/pdfium/&lt;架构&gt;、配置目录、配置目录/third_party/pdfium/&lt;架构&gt; 依次查找 |
 | `pdf_parser.pdfium.mode` | fallback | fallback=本地库失败后试一次 PDFium；primary=优先 PDFium（实验性），失败后回退本地库 |
@@ -752,6 +764,20 @@ dashboard:
 PDFium 是实验性可选后端：平台整包会在 `third_party/pdfium/<架构>/` 携带标准动态库，服务按需懒加载、进程内串行调用，主程序保持纯 Go / 无 CGO / MIT。省略 `enabled` 时自动检测，库存在即启用 fallback；`fallback` 先走 ledongthuc，失败后尝试一次 PDFium，再进入 guard/MinerU 链路；`primary` 先走 PDFium，失败后回退 ledongthuc。该开关同时影响 `cleanfetch` 与 `pdf_parser` 的本地 PDF 文本路径。自动检测模式下库缺失保持静默；显式 `enabled: true` 时缺失或加载失败会记一次告警。PDFium 的 C 层崩溃无法被 Go recover，生产部署建议把动态库放在独立 worker 中；当前实现是进程内实验性接入。
 
 配置 MinerU Token 后，本地 `pdf_parser` 默认在 PDF 旁做整本精准归档。`max_pages` 继续约束远程/文本提取请求；`mineru_page_budget` 限制每次新增本地解析页数，本地 `mineru_page_batch_size: 0` 则按单任务页限分批。关闭远程 PDF 开关或 OCR 回退不会禁止本地精准上传。
+
+`pdf_parser.ocr_providers` 控制云端 OCR 的尝试顺序：本地扫描件读不到文本、或远程 PDF 走云端解析时，按顺序跳过未配置/本月额度耗尽的供应商。MinerU 排第一时本地 PDF 仍走整本精准归档；把 `llamaparse` 放第一可优先 LlamaParse。`llamaparse.monthly_credits` 是用户自设的本端月度 credits 上限，账本按 UTC 自然月落盘到 `state_path`，重启用同一文件继续累计；额度耗尽后该供应商在发请求前被跳过，不会先消耗再报错。默认 10000 对齐免费档，设为 0 或负数表示显式关闭本端限额（上游仍会按账户额度拒绝）。购买 credits 或升级套餐后如需本月立即恢复，停服后删除 `state_path` 指向的账本再启动；否则等到下个 UTC 月自动清零。
+
+LlamaParse 的错误按链路归因：上传请求超时/连接重置会带文件体积与单次超时；上游 413 表示文件体积被拒；402/任务失败含 credit/quota 表示额度不足并直接把本地账本标记为耗尽；429 带 `Retry-After`；任务提交成功但超过 `max_wait_sec` 仍在排队/解析则归因为服务端处理慢。病态 PDF（例如异常大的字体嵌入）不做事先压缩门槛，直接透传给上游判定，由上述错误区分“body 过大/上传链路”与“服务端慢”。
+
+获取 LlamaParse Key：
+
+1. 打开 [LlamaCloud](https://cloud.llamaindex.ai/)，用常用方式登录。
+2. 左侧导航点击 **API Key**。
+3. 点击 **Generate New Key**。
+4. 输入便于识别的名称，点击 **Create new key**。
+5. 把 Key 写入 `pdf_parser.llamaparse.token`，或设置环境变量 `LLAMA_CLOUD_API_KEY`。
+
+多供应商路由采用“配置优先级 + 能力/额度过滤 + 短期熔断”：429 冷却 60 秒，5xx/轮询网络错误/任务超时冷却 30 秒；401 禁用该客户端，需改配置或重启恢复。冷却期内跳过该供应商直接尝试下一家。默认 `["mineru","llamaparse"]` 偏成本；扫描件质量优先可改为 `["llamaparse","mineru"]`；大文件（>200MB）建议 LlamaParse 在前。完整评估见 [`pdf-parser-providers.md`](pdf-parser-providers.md)。
 
 ---
 

@@ -4,7 +4,7 @@
 
 本仓库本地廉价路径走 `go-webfetch` 的 `Page.GetPlainText`，底层是 [`ledongthuc/pdf`](https://github.com/ledongthuc/pdf)（`rsc/pdf` 的 fork）。精准路径走 MinerU。这次对照只回答一件事：**上游这个库日常够不够用，病态输入上差到什么程度。**
 
-云端多供应商（MinerU 限流后的 LlamaParse 兜底与额度冷却）见 [`pdf-parser-providers.md`](pdf-parser-providers.md)。
+云端多供应商（MinerU / LlamaParse 的路由、额度账本与质量对照）见 [`pdf-parser-providers.md`](pdf-parser-providers.md)。
 
 ## 结论
 
@@ -21,6 +21,20 @@
 它不是「完全不能用」，也谈不上高质量解析器。定位维持：**进程内 recover + 超时 + 堆增长看门狗挡住挂死/panic；畸形失败先尝试可选的 PDFium 动态库（若已启用），再升级 MinerU。** 发货形态仍是纯 Go、无 CGO、MIT；PDFium 作为可选动态库在运行时懒加载，不链接进主二进制，其余对照用 C 引擎只在独立 bench 里跑。
 
 同一套语料上补测了 PDFium 的两种无 CGO 接入（动态库 + purego、WebAssembly + wazero）。两种都不再挂死，病态输入 5 秒内全部返回；常态 20 页 / 20 页 Flate 的中位耗时分别是 9.1 ms / 18.9 ms，ledongthuc 是 2.4 ms。动态库常驻约 23 MB，wasm 峰值约 500 MB、冷启动约 4.2 秒。数据与接入判断见 [`PDFium 两种接入的实测`](#pdfium-两种接入的实测2026-11-14-补测)。
+
+## 云端 OCR 供应商（2026-11-29）
+
+本地文本库与 PDFium 都读不到文本时，`pdf_parser` 按 `pdf_parser.ocr_providers` 顺序尝试云端 OCR；远程 PDF URL 也走同一条链。默认 `mineru → llamaparse`，只启用已配置的供应商；本月额度耗尽的供应商在发请求前跳过。
+
+三个 golden case 的质量结论（25 个关键事实/结构点，详见 [`pdf-parser-providers.md`](pdf-parser-providers.md)）：
+
+| 样本 | 推荐档位 | 说明 |
+|---|---|---|
+| 中文数字版 | LlamaParse CE / MinerU VLM | 两者 25/25；CE 表头 5/5、公式为 LaTeX；Fast 表头行丢失 |
+| 中文扫描件 | LlamaParse CE | CE 25/25 且与数字版几乎一致；Fast 仅 10/25、中文乱码；MinerU Flash 24/25；本地 nano 21/25 |
+| 英文双栏论文 | LlamaParse CE | 表头与下标最完整；MinerU VLM 计数并入表头；本地 nano 把图误判为宽表 |
+
+CE 每页 3 credits，免费档 10K credits 约 3,333 页/月；`fast` 只适合数字版纯文本。HTTP 直连在常规大小可用，大文件上传建议走系统代理。本地 OCRia-nano 的收益评估与许可证限制见供应商文档。
 
 ## 测什么、不测什么
 

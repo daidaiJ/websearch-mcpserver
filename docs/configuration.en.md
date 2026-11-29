@@ -641,6 +641,7 @@ dashboard:
 | `LLM_API_KEY` | `llm.api_key` | |
 | `LLM_SUMMARY_PROGRESS_INTERVAL` | `llm.summary_progress_interval` | |
 | `MINERU_TOKEN` | `pdf_parser.mineru_token` | MinerU Standard API Token |
+| `LLAMA_CLOUD_API_KEY` / `LLAMAPARSE_TOKEN` | `pdf_parser.llamaparse.token` | LlamaParse (LlamaCloud) key; the former takes precedence |
 
 > Viper's `AutomaticEnv()` also supports `APP_` prefix for overriding any config field.
 
@@ -722,6 +723,17 @@ dashboard:
 | `pdf_parser.mineru_page_limit` | 600 | Standard API per-task page limit; requests beyond it trigger the local qpdf crop fallback |
 | `pdf_parser.mineru_page_batch_size` | 0 | Auto batch size for crop fallback: 0=no batching; 10-200=pages per batch (1-9 treated as 0, >200 clamped to 200) |
 | `pdf_parser.mineru_page_budget` | 0 | MinerU page budget per call (0=same as page_limit); on exhaustion returns the parsed part and suggests continuation pages |
+| `pdf_parser.ocr_providers` | [] | Cloud OCR priority (`mineru` / `llamaparse`); omitted = MinerU → LlamaParse, only configured providers participate; exhausted providers are skipped before any request |
+| `pdf_parser.llamaparse.token` | "" | LlamaParse key; also `LLAMA_CLOUD_API_KEY` / `LLAMAPARSE_TOKEN` |
+| `pdf_parser.llamaparse.tier` | cost_effective | fast(1 credit/page) / cost_effective(3/page) / agentic(10/page) / agentic_plus(25/page) |
+| `pdf_parser.llamaparse.version` | latest | Parse version; pin a dated version in production |
+| `pdf_parser.llamaparse.monthly_credits` | 10000 | **User-set** monthly credit limit; 0 or negative = unlimited (real overage charges apply) |
+| `pdf_parser.llamaparse.reserve_credits` | 0 | Extra safety reserve kept per request |
+| `pdf_parser.llamaparse.state_path` | data/llamaparse-quota.json | Monthly ledger path; shared in-process and reused across restarts |
+| `pdf_parser.llamaparse.remote_pdf` | true | Send remote PDF URLs through `source_url` |
+| `pdf_parser.llamaparse.disable_cache` | false | Disable the LlamaParse 48h result cache |
+| `pdf_parser.llamaparse.timeout_sec` | 180 | Per-HTTP-request timeout (upload/create/poll), used to separate upload-path failures from slow upstream processing |
+| `pdf_parser.llamaparse.max_wait_sec` | 600 | Maximum job wait; an accepted job that exceeds it is attributed to slow server-side processing |
 | `pdf_parser.pdfium.enabled` | auto | Tri-state: omitted=auto-detect (fallback when the library exists); true=force; false=off |
 | `pdf_parser.pdfium.path` | platform default | `pdfium.dll` / `libpdfium.so`; relative paths search the exe dir, exe/third_party/pdfium/&lt;arch&gt;, the config dir, then config/third_party/pdfium/&lt;arch&gt; |
 | `pdf_parser.pdfium.mode` | fallback | fallback=try PDFium once after the built-in parser fails; primary=PDFium first (experimental), then the built-in parser |
@@ -760,6 +772,20 @@ dashboard:
 PDFium is an experimental optional backend: platform archives ship a standard library under `third_party/pdfium/<arch>/`; it is loaded lazily and calls are serialized in-process, while the main program stays pure Go / CGO-free / MIT. When `enabled` is omitted, the library is auto-detected and fallback activates when it exists. `fallback` runs ledongthuc first and tries PDFium once on failure before the guard/MinerU chain; `primary` runs PDFium first and falls back to ledongthuc. The switch affects the local PDF text path in both `cleanfetch` and `pdf_parser`. Auto-detection stays silent when the library is missing; an explicit `enabled: true` logs one warning on a missing library or load failure. PDFium C-level crashes cannot be recovered by Go; production deployments should put the library in a separate worker. The current integration is in-process and experimental.
 
 With a MinerU token, local `pdf_parser` calls default to whole-document precise archival beside the PDF. `max_pages` continues to limit remote/text-extraction requests; `mineru_page_budget` limits new local pages per call and `mineru_page_batch_size: 0` uses the task page limit for local batches. Disabling remote PDF mode or OCR fallback does not disable local precise uploads.
+
+`pdf_parser.ocr_providers` controls the cloud OCR attempt order. For local scans without a text layer, or remote PDFs parsed in the cloud, unconfigured and locally exhausted providers are skipped in order. When MinerU is first, local PDFs still use whole-document precise archival; putting `llamaparse` first prefers LlamaParse. `llamaparse.monthly_credits` is the user-set local monthly credit limit. The ledger persists per UTC calendar month at `state_path` and continues across restarts. Once exhausted, that provider is skipped before any request instead of consuming upstream quota first. The default 10000 matches the free plan; 0 or a negative value explicitly disables the local limit (the upstream account limit still applies). After buying credits or upgrading the plan, stop the service and delete the ledger at `state_path` to recover within the same month; otherwise it clears at the next UTC month.
+
+LlamaParse errors are attributed by stage: an upload request timeout or connection reset reports the file size and per-request timeout; HTTP 413 means the file size was rejected; 402 or a task failure containing credit/quota means insufficient credits and marks the local ledger exhausted; 429 includes `Retry-After`; a job accepted but still queued/parsing past `max_wait_sec` is attributed to slow server-side processing. Pathological PDFs (for example oversized embedded fonts) are passed through without a local compression gate, so the upstream decides and the errors above separate “oversized body/upload path” from “slow server”.
+
+Getting a LlamaParse key:
+
+1. Open [LlamaCloud](https://cloud.llamaindex.ai/) and sign in with your preferred method.
+2. Click **API Key** in the left sidebar.
+3. Click **Generate New Key**.
+4. Enter a descriptive name and click **Create new key**.
+5. Put the key in `pdf_parser.llamaparse.token`, or set `LLAMA_CLOUD_API_KEY`.
+
+Multi-provider routing uses “configured priority + capability/quota filtering + short circuit breaking”: 429 cools down for 60 seconds, 5xx/poll network errors/job timeouts for 30 seconds; a 401 disables that client until the configuration changes or the service restarts. During cooldown the provider is skipped and the next one is tried. The default `["mineru","llamaparse"]` favors cost; use `["llamaparse","mineru"]` for scan-heavy quality; put LlamaParse first for files over 200MB. See [`pdf-parser-providers.md`](pdf-parser-providers.md) for the full evaluation.
 
 ---
 
