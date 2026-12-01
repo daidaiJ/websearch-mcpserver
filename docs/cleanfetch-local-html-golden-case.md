@@ -13,6 +13,7 @@
 |---|---|
 | 本地 HTML 能走 `parse.ProcessHTML` 吗 | 能。正文、发布时间、术语表、代码关键词都在 |
 | 能走 MCP `cleanfetch` 工具吗 | 当前不能。`file://` 被协议校验拒绝；`http://127.0.0.1` 被 SSRF 预检拒绝 |
+| 只上传正文容器（一部分）可行吗 | 可行。只传 `article[data-testid="twitterArticleReadView"]` 也能提取 29,030 字符；补标题 class 适配后保留 13 个章节标题 |
 | 输出是“md 精简版”吗 | 不是。全文约 29.5k 字符，仍带“文章 / 对话”导航和图片链接 |
 | 作为 golden case 有价值吗 | 有。它同时暴露 X Article 标题丢失、链接文字丢失和本地输入缺口 |
 | 需要改代码吗 | 本轮只记录评估与改造建议，不改 `cleanfetch` / `go-webfetch` |
@@ -253,7 +254,7 @@ To understand the mechanics firsthand, I built
 
 ### L1（P0）本地 HTML 显式入口
 
-在 `cleanfetch` 增加 opt-in 的本地文件路径，例如工具参数 `local_path` 或配置节 `cleanfetch.local_html`：
+在 `cleanfetch` 增加 opt-in 的本地输入通道，支持两种形态：服务端文件路径（`local_path`）和客户端上传的 HTML 片段（`html`）。前者适合整页保存文件，后者适合只上传正文容器，且不读服务端磁盘。配置示例：
 
 ```yaml
 cleanfetch:
@@ -261,14 +262,15 @@ cleanfetch:
     enabled: false
     allowed_dirs: []
     max_bytes: 20971520
+    max_fragment_bytes: 5242880
 ```
 
 要求：
 
-- 默认关闭；开启后只接受普通文件，拒绝目录、设备文件和符号链接逃逸；
+- 默认关闭；`local_path` 只接受普通文件，拒绝目录、设备文件和符号链接逃逸；
 - 路径必须落在 `allowed_dirs` 白名单内，做 `filepath.Clean` + `EvalSymlinks` 后比较；
-- 大小上限独立于远程下载上限；
-- 本地分支复用 `parse.ProcessHTML`，不经过 `validateURLSecurity`；
+- `html` 片段入口独立限流、限制字节数，不读服务端文件；
+- 两种入口都复用 `parse.ProcessHTML`；`local_path` 分支不经过 `validateURLSecurity`；
 - 远程 URL 的 SSRF 预检保持原样，不放宽 `BlockPrivateIP`。
 
 这样可以覆盖“浏览器保存页离线提取”，同时不改变现有远程抓取语义。
@@ -341,6 +343,17 @@ cleanfetch:
 - L2/L3 落地后，可在 golden test 中追加“标题数”和“链接文字”断言。
 
 本轮不提交 1.3 MB 原始 dump，避免把登录态页面元数据带进仓库。
+
+### 6.4 局部 HTML 上传验证（2026-12-01）
+
+如果用户只上传正文容器，而不是整页保存文件，结果是否可用？追加验证：
+
+- 用 goquery 取 `article[data-testid="twitterArticleReadView"]` 的 inner HTML，包上 `<html><head><title>Sandboxes from 0 to 1</title></head><body><article>...</article></body></html>`，再调 `parse.ProcessHTML`：
+  - 29,030 字符 / 237 行；标题为 `Sandboxes from 0 to 1`；`h2` 为 0（章节标题仍被 readability 删除）。
+- 在同一片段上移除 `h2.longform-header-two` 的 class，再跑同一管线：
+  - 29,536 字符 / 263 行；标题不变；`h2` 为 13（11 个编号章节、`Why sandboxes matter`、`Glossary`）。
+
+结论：局部上传可行，客户端只需发正文容器，服务端无需读磁盘；但“上传哪一部分”需要客户端选择容器或服务端提供 `selector` 规则，标题 class 适配仍是必需项。片段入口的安全面比 `file://` 路径小，适合作为 L1 的第一阶段。
 
 ---
 
