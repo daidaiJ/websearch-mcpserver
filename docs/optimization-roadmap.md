@@ -8,6 +8,23 @@
 
 ## 待办
 
+### 2026-12-02 代码评审发现（待排期）
+
+> 来源：[docs/reviews/2026-12-02-code-review.md](reviews/2026-12-02-code-review.md)（master @ `3a0e759`）。本轮为聚焦评审，P0 结论仅限已覆盖范围；P1 已抽查源码，修复前按当前代码复核行号。建议顺序：P1-2 → P1-1 → P1-3 → P1-4 → P2-8 → 其余。
+
+- [ ] **R1（P1-1）Dashboard 维护接口免密**：`localAction` 只按 `RemoteAddr` 校验 loopback / `write_allowed_networks`，且仅附加可被非浏览器客户端绕过的跨源检查（不带 Origin 即可），不校验管理员口令；同机反向代理会把内网暴露给缓存清理、历史清理、冷却释放等破坏性接口。见 `pkg/dashboard/handler.go:107-133`、`:450-471`。
+- [ ] **R2（P1-2）CGNAT / metadata SSRF**：`isPublicIP` 放行 `100.64.0.0/10`，`100.100.100.200` 等云 metadata 地址可进入 PDF 下载/裁切路径。见 `mcp/security.go:71-73`、`:97-113`。
+- [ ] **R3（P1-3）429 重试复用已读 body**：`retryTransport.RoundTrip` 直接重放同一个 `*http.Request`，POST body 丢失；`time.Sleep` 不响应取消。见 `pkg/proxy/proxy.go:159-187`。
+- [ ] **R4（P1-4）PDF 解析超时后不可取消**：guard 只放弃等待，解析 goroutine 继续分配内存；20ms `ReadMemStats` 采样放大开销。见 `pkg/fetch/webfetch/pdf_guard.go:56-100`。
+- [ ] **R5（P2-1）PDF 下载 transport 每请求新建**：`DisableKeepAlives` + `CloseIdleConnections`，且只用 `addrs[0]`。见 `mcp/security.go:129-140`。
+- [ ] **R6（P2-2）`headCheckWithLimit` 只信 Content-Length**：头缺失、谎报或分块传输时放行。见 `mcp/security.go:356-390`。
+- [ ] **R7（P2-3）DNS 解析失败 fail-open**：`validateURLSecurity` 返回 `nil`，安全依赖连接时校验。见 `mcp/security.go:55-61`。
+- [ ] **R8（P2-4）抓取日志泄露 URL query**：`rawURL` 原样落盘，未接 `pkg/redact`。见 `pkg/fetch/webfetch/webfetch.go:240-252`、`:350`。
+- [ ] **R9（P2-5）凭据备份无上限**：`dashboard-secrets-backups/` 随保存次数增长，长期保留历史密钥。见 `pkg/dashboard/credentials.go:157-185`。
+- [ ] **R10（P2-6）管理员口令可在线爆破**：无失败计数/退避；明文比较在长度不同时提前返回。见 `pkg/dashboard/handler.go:99-110`、`pkg/config/config.go:1350-1366`。
+- [ ] **R11（P2-7）凭据 overlay 整份丢弃**：任一字段解析失败即 `return` 且无日志，表现为保存后重启密钥全消失。见 `pkg/config/credential_overlay.go:122-140`。
+- [ ] **R12（P2-8）CWD 配置优先于 exe 目录**：从被投毒目录启动会加载攻击者 `config.yaml`，可改 `proxy.url` / `secrets_path` / `admin_password`。见 `pkg/config/config.go:1679-1696`。
+
 ### AnyCrawl 抓取层借鉴（2026-11-20）
 
 > 来源：`any4ai/AnyCrawl`（MIT）main `129bed7` 的 `packages/scrape/src` 代码走查。它的搜索层是 Google / SearXNG / AC-Engine 单引擎选择，可迁移价值集中在失败语义、会话生命周期、能力声明和空壳识别。当前项目只有单个 `proxy.endpoint` 或系统代理（`ProxyConfig`），没有代理池，因此 proxy tier / sticky proxy / stealth upgrade / 浏览器池均不采纳；以下五项按「固定出口 + 纯 Go」改写，只借鉴设计，不引入 Node/TS 依赖。
