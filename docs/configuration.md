@@ -59,6 +59,20 @@ mode: engine
 ./websearch-mcp-cli -c ~/.config/websearch/config.yaml init
 ```
 
+### 配置自检：`validate` 与 `doctor`
+
+`validate` 只做离线检查，不访问网络；`doctor` 在它之上追加代理、Everything 与本地服务端口探测。两者都支持 `--json`；`doctor` 还支持 `--offline` 跳过网络检查、`--timeout` 设置单项网络超时。退出码：`0` = 无错误（允许警告），`1` = 有错误。
+
+```bash
+./websearch-mcp-cli validate -c ~/.config/websearch/config.yaml
+./websearch-mcp-cli validate -c ~/.config/websearch/config.yaml --json
+./websearch-mcp-cli doctor -c ~/.config/websearch/config.yaml --timeout 3s
+```
+
+检查范围包括：配置文件可读与 YAML 可解析、未知配置键、`mode` 拼写、端口/监听地址、当前模式所需 Key 与回退来源、代理地址、网页/学术来源、apipool 来源与权重、控制中心网段与管理员口令、缓存/历史/看板/LlamaParse 账本路径可写性、PDF OCR 顺序、PDFium 动态库、Everything 与服务端口（`doctor`）。
+
+配置加载失败本身会作为一条 `config.load` 错误输出，命令仍会打印汇总并以非零码退出；`doctor` 会跳过依赖有效配置的检查，不会因为 YAML 损坏或文件缺失而无法执行。输出不会包含 Key 值。
+
 ---
 
 ## 完整配置

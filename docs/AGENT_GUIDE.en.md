@@ -31,7 +31,7 @@ curl -s http://127.0.0.1:8338/__admin/health   # expect {"ref_count":N,"message"
 ./websearch-mcpserver status                   # state, port, refcount
 ```
 
-**stdio alternative**: without HTTP, download `websearch-mcp-cli-*` and let the client spawn the process; the `init` subcommand writes a sample config, `version` prints the version. Config YAML is shared with HTTP mode.
+**stdio alternative**: without HTTP, download `websearch-mcp-cli-*` and let the client spawn the process; the `init` subcommand writes a sample config, `validate` / `doctor` check configuration and connectivity before startup, and `version` prints the version. Config YAML is shared with HTTP mode.
 
 Deployment details (Docker / systemd / launchd / hooks auto start-stop / per-client JSON): [installation.en.md](installation.en.md).
 

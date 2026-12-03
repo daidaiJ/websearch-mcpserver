@@ -59,6 +59,20 @@ Write an example file:
 ./websearch-mcp-cli -c ~/.config/websearch/config.yaml init
 ```
 
+### Config self-check: `validate` and `doctor`
+
+`validate` runs offline checks and makes no network calls; `doctor` adds proxy, Everything and local service-port probes. Both support `--json`; `doctor` also supports `--offline` to skip network checks and `--timeout` for the per-check network timeout. Exit codes: `0` = no errors (warnings allowed), `1` = errors.
+
+```bash
+./websearch-mcp-cli validate -c ~/.config/websearch/config.yaml
+./websearch-mcp-cli validate -c ~/.config/websearch/config.yaml --json
+./websearch-mcp-cli doctor -c ~/.config/websearch/config.yaml --timeout 3s
+```
+
+Checks cover: config file readability and YAML parsing, unknown keys, `mode` spelling, port/listen address, credentials and fallback sources for the active mode, proxy endpoint, web/academic sources, apipool sources and weights, dashboard networks and admin password, cache/history/dashboard/LlamaParse ledger path writability, PDF OCR order, PDFium library, and (for `doctor`) Everything and the service port.
+
+A config load failure is emitted as a `config.load` error; the command still prints the summary and exits nonzero. `doctor` skips checks that need a valid config, so a broken YAML or missing file never prevents the command from running. Output never includes credential values.
+
 ---
 
 ## Full Configuration

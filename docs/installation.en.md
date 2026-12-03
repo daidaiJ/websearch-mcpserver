@@ -328,6 +328,9 @@ To skip the HTTP daemon, download `websearch-mcp-cli-*` and let the client spawn
 ./websearch-mcp-cli init
 # Or a specific path
 ./websearch-mcp-cli -c ~/.config/websearch/config.yaml init
+# Preflight checks
+./websearch-mcp-cli validate -c ~/.config/websearch/config.yaml
+./websearch-mcp-cli doctor -c ~/.config/websearch/config.yaml
 ```
 
 **Claude Code**:

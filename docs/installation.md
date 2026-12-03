@@ -328,6 +328,9 @@ Skill 只从明确的当前工作区、项目名或已确认项目根目录获�
 ./websearch-mcp-cli init
 # 或指定路径
 ./websearch-mcp-cli -c ~/.config/websearch/config.yaml init
+# 启动前自检
+./websearch-mcp-cli validate -c ~/.config/websearch/config.yaml
+./websearch-mcp-cli doctor -c ~/.config/websearch/config.yaml
 ```
 
 **Claude Code**：

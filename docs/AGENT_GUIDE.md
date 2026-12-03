@@ -31,7 +31,7 @@ curl -s http://127.0.0.1:8338/__admin/health   # 期望 {"ref_count":N,"message"
 ./websearch-mcpserver status                   # 状态、端口、引用计数
 ```
 
-**stdio 替代**：无 HTTP 时下载 `websearch-mcp-cli-*`，由客户端直接拉起进程；`init` 子命令写示例配置，`version` 看版本。配置与 HTTP 共用同一 YAML。
+**stdio 替代**：无 HTTP 时下载 `websearch-mcp-cli-*`，由客户端直接拉起进程；`init` 子命令写示例配置，`validate` / `doctor` 在启动前检查配置与连通性，`version` 看版本。配置与 HTTP 共用同一 YAML。
 
 部署细节（Docker / systemd / launchd / hooks 自启停 / 各客户端 JSON）：[installation.md](installation.md)。
 
