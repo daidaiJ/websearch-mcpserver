@@ -89,5 +89,19 @@
   "provider.mcphub.capability_fetch": "fetching",
   "provider.mcphub.capability_search": "searching",
   "provider.mcphub.no_backend_for_capability": "mcp_hub: no backend available for {{.Capability}}",
-  "provider.mcphub.all_cooling": "mcp_hub: all backends are cooling down (the earliest recovers at {{.Until}})"
+  "provider.mcphub.all_cooling": "mcp_hub: all backends are cooling down (the earliest recovers at {{.Until}})",
+  "provider.firecrawl.call_failed": "firecrawl search API call failed",
+  "provider.firecrawl.bad_status": "firecrawl search API returned status {{.Status}}",
+  "provider.firecrawl.keyless_quota_exhausted": "firecrawl keyless quota exhausted (1,000 credits per egress IP per month); configure an API key to continue",
+  "provider.firecrawl.quota_exhausted": "firecrawl search API quota exhausted (HTTP 402); switch to another API key",
+  "provider.firecrawl.api_error": "firecrawl search API returned an unsuccessful status",
+  "provider.firecrawl.empty_results": "firecrawl search API returned no results",
+  "provider.youcom.call_failed": "youcom search API call failed",
+  "provider.youcom.bad_status": "youcom search API returned status {{.Status}}",
+  "provider.youcom.quota_exhausted": "youcom search API quota exhausted (HTTP 402)",
+  "provider.youcom.empty_results": "youcom search API returned no results",
+  "provider.youcom.proxy_required": "youcom requires an available proxy (direct access from mainland networks usually times out); configure proxy or set youcom.proxy_required: false",
+  "provider.youcom.connect_failed": "youcom free MCP endpoint connection failed",
+  "provider.youcom.returned_error": "youcom free MCP returned an error",
+  "provider.youcom.unparsable": "youcom free MCP returned an unparsable result"
 }

@@ -89,5 +89,19 @@
   "provider.mcphub.capability_fetch": "抓取",
   "provider.mcphub.capability_search": "搜索",
   "provider.mcphub.no_backend_for_capability": "mcp_hub: 无可用于{{.Capability}}的后端",
-  "provider.mcphub.all_cooling": "mcp_hub: 所有后端处于冷却中（最早 {{.Until}} 恢复）"
+  "provider.mcphub.all_cooling": "mcp_hub: 所有后端处于冷却中（最早 {{.Until}} 恢复）",
+  "provider.firecrawl.call_failed": "firecrawl 搜索 API 调用失败",
+  "provider.firecrawl.bad_status": "firecrawl 搜索 API 返回错误状态码: {{.Status}}",
+  "provider.firecrawl.keyless_quota_exhausted": "firecrawl 零 Key 档额度已耗尽（按出口 IP 每月 1000 credits）；配置 API Key 后可继续使用",
+  "provider.firecrawl.quota_exhausted": "firecrawl 搜索 API 额度已耗尽（HTTP 402）；请切换其他 API Key",
+  "provider.firecrawl.api_error": "firecrawl 搜索 API 返回失败状态",
+  "provider.firecrawl.empty_results": "firecrawl 搜索 API 结果为空",
+  "provider.youcom.call_failed": "youcom 搜索 API 调用失败",
+  "provider.youcom.bad_status": "youcom 搜索 API 返回错误状态码: {{.Status}}",
+  "provider.youcom.quota_exhausted": "youcom 搜索 API 额度已耗尽（HTTP 402）",
+  "provider.youcom.empty_results": "youcom 搜索 API 结果为空",
+  "provider.youcom.proxy_required": "youcom 需要可用代理（国内直连通常超时）；请配置 proxy 或设置 youcom.proxy_required: false",
+  "provider.youcom.connect_failed": "youcom 免费 MCP 端点连接失败",
+  "provider.youcom.returned_error": "youcom 免费 MCP 返回错误",
+  "provider.youcom.unparsable": "youcom 免费 MCP 返回无法解析的结果"
 }

@@ -336,6 +336,12 @@ func webSourceCatalog(conf config.Config, loc *i18n.Localizer) []SourceView {
 		// apipool.engines 显式列出同样视为 opt-in（该模式下 public 档直接参与轮转）。
 		"keenable": len(conf.Keenable.EffectiveSKList()) > 0 || conf.Keenable.PublicTierOptedIn() ||
 			slices.Contains(conf.Apipool.GetEngines(), "keenable"),
+		// firecrawl / youcom 的零 Key 档同样默认不自动参与 hybrid；显式 enabled 或
+		// apipool.engines 视为 opt-in，单源模式本身即用户显式选择。
+		"firecrawl": len(conf.Firecrawl.EffectiveSKList()) > 0 || conf.Firecrawl.PublicTierOptedIn() ||
+			slices.Contains(conf.Apipool.GetEngines(), "firecrawl") || mode == config.ModeFirecrawl,
+		"youcom": len(conf.YouCom.EffectiveSKList()) > 0 || conf.YouCom.PublicTierOptedIn() ||
+			slices.Contains(conf.Apipool.GetEngines(), "youcom") || mode == config.ModeYoucom,
 	}
 	engineConfigured := map[string]bool{
 		"baidu_web": true, "bing": true, "google": true, "duckduckgo": true,
@@ -428,6 +434,8 @@ func webSourceCatalog(conf config.Config, loc *i18n.Localizer) []SourceView {
 		{ID: "yuanbao", Name: loc.T("dashboard.source.yuanbao.name"), Group: "web", Configured: apiConfigured["yuanbao"], Active: active["yuanbao"], aliases: []string{"yuanbao", "tencent_yuanbao"}},
 		{ID: "tinyfish", Name: "TinyFish", Group: "web", Configured: apiConfigured["tinyfish"], Active: active["tinyfish"], QuotaQueryable: true, aliases: []string{"tinyfish", "tinyfish_api"}},
 		{ID: "keenable", Name: "Keenable", Group: "web", Configured: apiConfigured["keenable"], Active: active["keenable"], aliases: []string{"keenable", "keenable_api"}},
+		{ID: "firecrawl", Name: "Firecrawl", Group: "web", Configured: apiConfigured["firecrawl"], Active: active["firecrawl"], aliases: []string{"firecrawl"}},
+		{ID: "youcom", Name: "You.com", Group: "web", Configured: apiConfigured["youcom"], Active: active["youcom"], aliases: []string{"youcom"}},
 		{ID: "baidu_web", Name: loc.T("dashboard.source.baidu_web.name"), Group: "web", Configured: engineConfigured["baidu_web"], Active: active["baidu_web"], aliases: baiduWebAliases},
 		{ID: "bing", Name: "Bing", Group: "web", Configured: engineConfigured["bing"], Active: active["bing"], aliases: []string{"bing"}},
 		{ID: "google", Name: "Google", Group: "web", Configured: engineConfigured["google"], Active: active["google"], aliases: []string{"google"}},
@@ -487,6 +495,12 @@ func webSourceCatalog(conf config.Config, loc *i18n.Localizer) []SourceView {
 			}
 			if s.ID == "keenable" {
 				s.Condition = loc.T("dashboard.condition.keenable")
+			}
+			if s.ID == "firecrawl" {
+				s.Condition = loc.T("dashboard.condition.firecrawl")
+			}
+			if s.ID == "youcom" {
+				s.Condition = loc.T("dashboard.condition.youcom")
 			}
 			if s.ID == "doubao" {
 				if conf.Doubao.GetVersion() == "custom" {

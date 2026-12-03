@@ -32,9 +32,9 @@ type settingField struct {
 }
 
 var (
-	apiPoolOptions   = []string{"anysearch", "baidu", "tavily", "exa", "doubao", "yuanbao", "tinyfish", "keenable", "mcphub"}
+	apiPoolOptions   = []string{"anysearch", "baidu", "tavily", "exa", "doubao", "yuanbao", "tinyfish", "keenable", "firecrawl", "youcom", "mcphub"}
 	hubEngineOptions = []string{"baidu_web", "bing", "google", "duckduckgo", "so360", "sogou", "mojeek", "wikipedia", "googlenews", "github"}
-	scoreEngineNames = []string{"anysearch", "baidu", "baidu_ai", "baidu_api", "baidu_web", "bing", "google", "duckduckgo", "so360", "sogou", "mojeek", "wikipedia", "googlenews", "github", "tavily", "tavily_api", "exa", "doubao", "yuanbao", "tinyfish", "tinyfish_api", "keenable", "keenable_api"}
+	scoreEngineNames = []string{"anysearch", "baidu", "baidu_ai", "baidu_api", "baidu_web", "bing", "google", "duckduckgo", "so360", "sogou", "mojeek", "wikipedia", "googlenews", "github", "tavily", "tavily_api", "exa", "doubao", "yuanbao", "tinyfish", "tinyfish_api", "keenable", "keenable_api", "firecrawl", "youcom"}
 	namePattern      = regexp.MustCompile("^[a-z][a-z0-9_-]{0,63}$")
 	languagePattern  = regexp.MustCompile("^[a-z][a-z0-9]{0,14}(-[a-z0-9]{1,15}){0,3}$")
 )
@@ -69,7 +69,7 @@ func settingFields(c config.Config) map[string]settingField {
 		add(path, value, number(0, 1, false), cache)
 	}
 
-	enum("mode", c.GetMode(), true, "hybrid", "engine", "apipool", "mcphub", "baidu", "tavily", "exa", "anysearch", "doubao", "yuanbao")
+	enum("mode", c.GetMode(), true, "hybrid", "engine", "apipool", "mcphub", "baidu", "tavily", "exa", "anysearch", "doubao", "yuanbao", "firecrawl", "youcom")
 	network := "china"
 	if c.IsInternational() {
 		network = "international"
@@ -192,15 +192,21 @@ func settingFields(c config.Config) map[string]settingField {
 	integer("exa.lookback_days", positiveOr(c.Exa.LookbackDays, 90), 1, 36500, true)
 	integer("exa.num_results", positiveOr(c.Exa.NumResults, 5), 1, 100, true)
 	boolField("keenable.live", c.Keenable.IsLive(), true)
+	integer("firecrawl.num_results", positiveOr(c.Firecrawl.NumResults, 5), 1, 20, true)
+	boolField("firecrawl.include_news", c.Firecrawl.NewsEnabled(), true)
+	integer("youcom.num_results", positiveOr(c.YouCom.NumResults, 10), 1, 50, true)
+	boolField("youcom.proxy_required", c.YouCom.RequiresProxy(), true)
 	add("wikipedia.lang", defaultString(strings.ToLower(strings.TrimSpace(c.Wikipedia.Lang)), "zh"), stringValue(languagePattern.MatchString), true)
 	enum("google_news.edition", defaultString(c.GoogleNews.Edition, "zh-CN"), true, "zh-CN", "zh-TW", "en-US", "en-GB", "ja-JP", "ko-KR")
 	integer("so360.safe_search", c.So360.SafeSearch, 0, 2, true)
 
 	// Source switches share the same route-facing representation as the source catalog.
 	for _, name := range apiPoolOptions {
-		if name != "mcphub" && name != "keenable" {
-			boolField(name+".enabled", c.APISourceEnabled(name), true)
+		switch name {
+		case "mcphub", "keenable", "firecrawl", "youcom":
+			continue
 		}
+		boolField(name+".enabled", c.APISourceEnabled(name), true)
 	}
 	// Without a key, the omitted switch uses mode and API-pool membership;
 	// an explicit true separately permits the public tier in hybrid mode.
@@ -209,6 +215,16 @@ func settingFields(c config.Config) map[string]settingField {
 		keenableEnabled = c.APISourceEnabled("keenable")
 	}
 	add("keenable.enabled", keenableEnabled, optionalBool, true)
+	var firecrawlEnabled any
+	if c.Firecrawl.Enabled != nil || len(c.Firecrawl.EffectiveSKList()) != 0 {
+		firecrawlEnabled = c.APISourceEnabled("firecrawl")
+	}
+	add("firecrawl.enabled", firecrawlEnabled, optionalBool, true)
+	var youcomEnabled any
+	if c.YouCom.Enabled != nil || len(c.YouCom.EffectiveSKList()) != 0 {
+		youcomEnabled = c.APISourceEnabled("youcom")
+	}
+	add("youcom.enabled", youcomEnabled, optionalBool, true)
 	for name, value := range map[string]bool{
 		"baidu.web_enabled": c.Baidu.WebEnabled, "bing.enabled": c.Bing.Enabled,
 		"google.enabled": c.Google.Enabled, "duckduckgo.enabled": c.DuckDuckGo.Enabled,

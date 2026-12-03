@@ -35,6 +35,8 @@ func credentialCatalog(c *Config) []credentialFields {
 		{"TENCENTCLOUD_WSA_APIKEY", "yuanbao.api_key", &c.Yuanbao.APIKey, &c.Yuanbao.SKList},
 		{"TINYFISH_API_KEY", "tinyfish.api_key", &c.TinyFish.APIKey, &c.TinyFish.SKList},
 		{"KEENABLE_API_KEY", "keenable.api_key", &c.Keenable.APIKey, &c.Keenable.SKList},
+		{"FIRECRAWL_API_KEY", "firecrawl.api_key", &c.Firecrawl.APIKey, &c.Firecrawl.SKList},
+		{"YDC_API_KEY", "youcom.api_key", &c.YouCom.APIKey, &c.YouCom.SKList},
 		{"GITHUB_TOKEN", "github.api_key", &c.GitHub.APIKey, &c.GitHub.TokenList},
 		{"JINA_API_KEY", "jina.api_key", &c.Jina.APIKey, nil},
 		{"MINERU_TOKEN", "pdf_parser.mineru_token", &c.PDFParser.MinerUToken, nil},
@@ -62,6 +64,9 @@ func applyCredentialEnv(c *Config, v *viper.Viper) {
 		env := os.Getenv(field.name)
 		if env == "" && field.name == "DOUBAO_SEARCH_API_KEY" {
 			env = os.Getenv("ASK_ECHO_SEARCH_INFINITY_API_KEY")
+		}
+		if env == "" && field.name == "YDC_API_KEY" {
+			env = os.Getenv("YOU_API_KEY")
 		}
 		if env != "" {
 			*field.value = env

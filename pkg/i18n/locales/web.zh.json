@@ -661,5 +661,7 @@
   "web.settingsCore.route_help": "模式决定参与搜索的来源和调用顺序。更改会进入统一配置草稿。",
   "web.settingsCore.select_backup": "选择配置备份",
   "web.settingsCore.server_appearance": "服务器外观默认值",
-  "web.settingsCore.service_help": "服务启动后使用这些设置。保存需要管理员验证。"
+  "web.settingsCore.service_help": "服务启动后使用这些设置。保存需要管理员验证。",
+  "web.mode.firecrawl_search_zero_key_tier_or_bearer_key_with_fallback": "Firecrawl Search；无 Key 走零 Key 档（按出口 IP 每月 1000 credits），有 Key 走 Bearer 档；失败回退已启用的 Bing。",
+  "web.mode.youcom_search_with_a_key_it_uses_rest_without_a_key_the_free": "You.com Search；有 Key 走 REST，无 Key 走免费 MCP 档（按出口 IP 每天 100 次）；国内通常需要代理，失败回退已启用的 Bing。"
 }

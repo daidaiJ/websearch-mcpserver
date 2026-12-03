@@ -84,6 +84,8 @@ func NewFromConfigWithQuota(conf config.Config, quotaService *quota.Service) (*S
 	yuanbaoPool := newKeyPoolFromList(conf.Yuanbao.EffectiveSKList(), "yuanbao", quotaService)
 	tinyfishPool := newKeyPoolFromList(conf.TinyFish.EffectiveSKList(), "tinyfish", quotaService)
 	keenablePool := newKeyPoolFromList(conf.Keenable.EffectiveSKList(), "keenable", quotaService)
+	firecrawlPool := newKeyPoolFromList(conf.Firecrawl.EffectiveSKList(), "firecrawl", quotaService)
+	youcomPool := newKeyPoolFromList(conf.YouCom.EffectiveSKList(), "youcom", quotaService)
 	pools := mode.ProviderPools{
 		Anysearch: anysearchPool,
 		Baidu:     baiduPool,
@@ -93,6 +95,8 @@ func NewFromConfigWithQuota(conf config.Config, quotaService *quota.Service) (*S
 		Yuanbao:   yuanbaoPool,
 		Tinyfish:  tinyfishPool,
 		Keenable:  keenablePool,
+		Firecrawl: firecrawlPool,
+		YouCom:    youcomPool,
 	}
 
 	// ── 按模式选择主引擎 ──
@@ -115,6 +119,12 @@ func NewFromConfigWithQuota(conf config.Config, quotaService *quota.Service) (*S
 
 	case config.ModeYuanbao:
 		g.Primary = mode.BuildYuanbaoMode(conf, yuanbaoPool, g.Fallback)
+
+	case config.ModeFirecrawl:
+		g.Primary = mode.BuildFirecrawlMode(conf, firecrawlPool, g.Fallback)
+
+	case config.ModeYoucom:
+		g.Primary = mode.BuildYouComMode(conf, youcomPool, g.Fallback)
 
 	case config.ModeApipool:
 		g.Primary = mode.BuildApipoolMode(conf, pools, baiduWebAdapter)

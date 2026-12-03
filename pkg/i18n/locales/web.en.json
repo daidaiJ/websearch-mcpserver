@@ -679,5 +679,7 @@
   "web.settingsCore.route_help": "The mode determines which sources are called and in what order. Edits go to the shared configuration draft.",
   "web.settingsCore.select_backup": "Select a configuration backup",
   "web.settingsCore.server_appearance": "Server appearance defaults",
-  "web.settingsCore.service_help": "The service uses these settings when it starts. Saving requires administrator verification."
+  "web.settingsCore.service_help": "The service uses these settings when it starts. Saving requires administrator verification.",
+  "web.mode.firecrawl_search_zero_key_tier_or_bearer_key_with_fallback": "Firecrawl Search; without a key it uses the keyless tier (1,000 credits per egress IP per month), with a key it uses Bearer auth; failures fall back to the enabled Bing engine.",
+  "web.mode.youcom_search_with_a_key_it_uses_rest_without_a_key_the_free": "You.com Search; with a key it uses REST, without a key the free MCP tier (100 queries per egress IP per day); mainland networks usually need a proxy; failures fall back to the enabled Bing engine."
 }

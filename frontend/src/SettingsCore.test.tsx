@@ -16,7 +16,7 @@ const settings: SettingsView = {
   field_files: { mode: 'config.yaml', 'apipool.engines': 'config.yaml', 'apipool.strategy': 'config.yaml', 'apipool.weights': 'config.yaml',
     language: 'config.yaml', log_level: 'config.yaml', 'proxy.enabled': 'config.yaml', 'dashboard.client_projects': 'dashboard.yaml',
     'dashboard.brand.title': 'dashboard.yaml' },
-  options: { mode: ['hybrid', 'engine', 'apipool', 'mcphub', 'baidu', 'tavily', 'exa', 'anysearch', 'doubao', 'yuanbao'],
+  options: { mode: ['hybrid', 'engine', 'apipool', 'mcphub', 'baidu', 'tavily', 'exa', 'anysearch', 'doubao', 'yuanbao', 'firecrawl', 'youcom'],
     'apipool.engines': ['tavily', 'anysearch', 'exa'], 'apipool.strategy': ['round-robin', 'priority', 'weighted'],
     log_level: ['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'panic', 'disabled'] },
   backups: [{ name: 'settings-20260215T120000.bak', created_at: '2026-02-15T12:00:00Z' }],
@@ -86,6 +86,19 @@ describe('Settings routing and service configuration', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: 'Provider' }), 'anysearch');
     expect(screen.getByTestId('working-draft')).toHaveTextContent('"mode":"anysearch"');
     expect(request.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+
+  it('offers Firecrawl and You.com as single-provider modes', async () => {
+    const user = userEvent.setup();
+    mount(<SettingsRoute refresh={0} />);
+    const single = screen.getByRole('radio', { name: 'Single provider' });
+    await waitFor(() => expect(single).toBeEnabled());
+    await user.click(single);
+    const provider = screen.getByRole('combobox', { name: 'Provider' });
+    expect(within(provider).getByRole('option', { name: 'Firecrawl' })).toBeInTheDocument();
+    expect(within(provider).getByRole('option', { name: 'You.com' })).toBeInTheDocument();
+    await user.selectOptions(provider, 'youcom');
+    expect(screen.getByTestId('working-draft')).toHaveTextContent('"mode":"youcom"');
   });
 
   it('stages an explicit proxy back to automatic and keeps the current server settings', async () => {

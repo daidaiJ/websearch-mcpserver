@@ -233,6 +233,36 @@ limits:
 #   live: false           # fetch 是否强制源站实抓（true 可抓未索引 URL）
 
 # ==============================================
+# Firecrawl Search API（可选；零 Key 档国内直连可用）
+# 零 Key：POST /v2/search 不带鉴权，按出口 IP 每月 1000 credits（实测约 500 次/月）；
+# 配 Key 后走 Bearer 鉴权档。零 Key 档默认不参与 hybrid，需显式 enabled: true
+# 或写入 apipool.engines。单次结果数上限 20，默认 5，避免一次吃掉过多 credits。
+# ==============================================
+# firecrawl:
+#   enabled: false        # API 源开关；零 Key 档需显式 true 才参与 hybrid
+#   api_key: ""           # Firecrawl API Key（fc- 前缀，https://docs.firecrawl.dev）
+#   sk_list:              # 多 Key 轮转列表（优先级高于 api_key）
+#     - "fc-xxxx"
+#   num_results: 5        # 单次结果数（默认 5，上限 20）
+#   include_news: false   # 同时请求 news 源（默认仅 web）
+
+# ==============================================
+# You.com Search API（可选；有 Key 走 REST，无 Key 走免费 MCP）
+# 免费 MCP：https://api.you.com/mcp/free，按出口 IP 每天 100 次查询。
+# 国内直连通常超时；proxy_required 默认 true，无可解析代理时快速失败，
+# 国际出口可显式 false 允许直连。依赖代理时需同时开启 proxy.api_providers。
+# 免费档默认不参与 hybrid，需显式 enabled: true
+# 或写入 apipool.engines。
+# ==============================================
+# youcom:
+#   enabled: false        # API 源开关；免费 MCP 档需显式 true 才参与 hybrid
+#   api_key: ""           # You.com API Key（环境变量 YDC_API_KEY，兼容 YOU_API_KEY）
+#   sk_list:              # 多 Key 轮转列表（优先级高于 api_key）
+#     - "ydc-xxxx"
+#   num_results: 10       # 单次结果数（默认 10，上限 50）
+#   proxy_required: true  # 无可用代理时快速失败；国际出口可设 false 直连
+
+# ==============================================
 # Bing 通用搜索引擎（兜底引擎 + engine 模式主力引擎）
 # 无需 API Key，默认开启
 # bing.enabled 只控制 Bing 源，不是 smartsearch 工具总开关；其他可用路由仍可搜索。

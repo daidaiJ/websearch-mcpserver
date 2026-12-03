@@ -26,6 +26,8 @@
   "dashboard.condition.anysearch": "anonymous tier available without a key; participates in anysearch/hybrid or apipool.engines",
   "dashboard.condition.api_key_hybrid": "requires a configured key; participates in hybrid or apipool.engines",
   "dashboard.condition.keenable": "keyed tier when a key is configured; without a key set enabled: true explicitly or add it to apipool.engines (the public keyless tier is rate limited per IP and does not join hybrid automatically)",
+  "dashboard.condition.firecrawl": "Bearer tier when a key is configured; without a key the keyless tier is available but needs enabled: true explicitly, or membership in apipool.engines (it does not join hybrid automatically)",
+  "dashboard.condition.youcom": "REST when a key is configured; without a key the free MCP tier needs a usable proxy (proxy.api_providers: true) plus enabled: true explicitly or membership in apipool.engines",
   "dashboard.condition.academic": "requires academic.enabled; no key needed",
   "dashboard.suffix.proxy_unresolved": "; proxy endpoint not currently resolved",
   "dashboard.suffix.academic_intl": "; requires international network and a proxy resolver; connectivity not probed",
