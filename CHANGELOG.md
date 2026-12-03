@@ -2,17 +2,45 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
-## Unreleased
+## v3.11.1 — 2026-12-03（配置自检、Firecrawl/You.com 与 LlamaParse）
+
+> 本版加入 CLI `validate` / `doctor` 配置自检、Firecrawl 与 You.com 两个搜索源、LlamaParse CE 第二云端 PDF 解析供应商，并加厚 MCP 结果信任边界与抓取元数据；同时合入 cleanfetch 本地 HTML、Firecrawl Local、医学 MCP、nogon 设计借鉴与 SQLite 驱动评估等调研文档。既有配置与启动方式保持兼容，升级不需要迁移。
 
 ### 新增
 
-- **Firecrawl Search（零 Key 可用）**：新增 `firecrawl` 搜索模式与供应商适配器，走 Firecrawl v2 Search API，支持 `web` / `news` 来源、时间范围与多 Key 池。未配置 Key 时走零 Key 档（匿名额度按出口 IP 计），配 `FIRECRAWL_API_KEY` 后走 Bearer 鉴权；HTTP 402 按配额耗尽处理并自动换 Key。国内可直连。
-- **You.com Search（免费 MCP 档 / REST Key 档）**：新增 `youcom` 搜索模式。有 `YDC_API_KEY`（兼容 `YOU_API_KEY`）时走 `ydc-index.io` REST，返回 highlights 与 `page_age`；无 Key 时走 `api.you.com/mcp/free` 的 `you-search` 工具。国内直连通常不可达，`youcom.proxy_required`（默认 true）会在无可用代理时快速失败，避免拖慢每次搜索；国际出口可设 false 直连。
-- **抓取来源元数据**：`cleanfetch` / `fetch_top_n` 的 `result_ref` 新增 `source_url`（重定向后的最终地址）、`status_code`（仅异常状态码）、`fetched_at`（RFC3339 UTC）与 `parse_engine`（PDF 解析后端）；正文头部在最终地址与请求地址不同时补一行提示。可选字段为空时省略，控制 token 开销。
+- **CLI 配置自检 `validate` / `doctor`**：`websearch-mcp-cli validate` 做纯离线检查，`doctor` 在它之上追加代理、Everything 与本地服务端口探测；支持 `--json`、`--timeout`，`doctor` 另支持 `--offline`。检查覆盖配置文件可读性与 YAML 解析、未知配置键、`mode` 拼写、端口与监听地址、当前模式所需 Key 与回退来源、代理地址、网页/学术来源、apipool 来源与权重、控制中心网段/口令/外挂 UI、缓存/历史/看板/LlamaParse 账本路径可写性、PDF OCR 顺序、PDFium 动态库与本地服务端口。退出码 `0` = 无错误（允许警告），`1` = 有错误；配置加载失败会作为 `config.load` 错误输出，命令仍打印报告并退出，不会因 YAML 损坏或文件缺失而无法执行。输出不含 Key 值。用法见 [docs/configuration.md](docs/configuration.md#配置自检validate-与-doctor)。
+- **LlamaParse CE 第二云端 PDF 解析供应商**：新增 `pkg/fetch/pdfocr` 供应商抽象与月度 credits 账本，以及 `pkg/fetch/llamaparse` v2 客户端。`pdf_parser.ocr_providers` 控制 `mineru → llamaparse` 的尝试顺序（默认顺序，仅已配置者参与），额度耗尽的供应商在发请求前跳过；429 冷却 60 秒，5xx/轮询网络错误/任务超时冷却 30 秒，401 禁用该客户端。LlamaParse 覆盖本地扫描件与远程 PDF 两条路径，支持上传 / `source_url`、页范围、48 小时结果缓存、512MB/10,000 页单任务上限，并区分上传超时、413、402/配额与任务处理超时。配置项包括 `pdf_parser.llamaparse.{token,tier,version,monthly_credits,reserve_credits,state_path,remote_pdf,disable_cache,timeout_sec,max_wait_sec}`，环境变量为 `LLAMA_CLOUD_API_KEY` / `LLAMAPARSE_TOKEN`；默认关闭，未配 Token 不参与。`monthly_credits` 默认 10000（免费档），`0` 或负数表示显式不限制（会产生超额费用）。本地整本精准归档仍由 MinerU 负责，LlamaParse 只返回 Markdown。Golden case 中 CE 在中文数字版、中文扫描件均 25/25，英文双栏论文结构最佳；`fast` 不适合扫描件。评估与路由细节见 [docs/pdf-parser-providers.md](docs/pdf-parser-providers.md)。
+- **Firecrawl Search（零 Key 可用）**：新增 `firecrawl` 搜索模式与供应商适配器，走 Firecrawl v2 Search API，支持 `web` / `news` 来源、时间范围与多 Key 池。未配置 Key 时走零 Key 档（按出口 IP 每月 1000 credits），配 `FIRECRAWL_API_KEY` 后走 Bearer 鉴权；HTTP 402 按配额耗尽处理并自动换 Key。国内可直连。配置项：`firecrawl.{enabled,api_key,sk_list,num_results,include_news}`。
+- **You.com Search（免费 MCP 档 / REST Key 档）**：新增 `youcom` 搜索模式。有 `YDC_API_KEY`（兼容 `YOU_API_KEY`）时走 `ydc-index.io` REST，返回 highlights 与 `page_age`；无 Key 时走 `api.you.com/mcp/free` 的 `you-search` 工具。国内直连通常不可达，`youcom.proxy_required`（默认 true）会在无可用代理时快速失败；国际出口可设 false 直连。配置项：`youcom.{enabled,api_key,sk_list,num_results,proxy_required}`。
+- **MCP 不可信内容边界**：所有经 `addTool` 注册的工具结果统一增加安全提示前缀，外部网页、论文与 PDF 文本按数据处理；清理 ANSI CSI/OSC、控制字符、格式字符与代理项等不可见内容，合法 JSON 结果保持 JSON 形态。新增 `/mcp` 的 `Origin` 校验：原生客户端不带 `Origin` 时行为不变，同源与 loopback 开发来源放行，浏览器跨站请求返回 403。
+- **只读工具注解**：`smartsearch`、`academicsearch`、`cleanfetch`、`pdf_parser`、`file_search`、`search_history` 均声明只读、非破坏性 annotations；`file_search` / `search_history` 标记为幂等读取，帮助客户端区分读操作。
+- **抓取来源元数据**：`cleanfetch` / `fetch_top_n` 的 `result_ref` 新增 `total_chars`、`truncated`、`content_type`，并在已知时附带 `source_url`（重定向后的最终地址）、`status_code`（仅异常状态码）、`fetched_at`（RFC3339 UTC）与 `parse_engine`（PDF 解析后端）；旧文件首次读取时惰性统计总字符数。正文头部在最终地址与请求地址不同时补一行提示。可选字段为空时省略，控制 token 开销。
+- **`fetch_top_n` 复用站点专用抓取**：GitHub、StackExchange、Wikipedia、arXiv 与 `cleanfetch` 走同一套站点 API 特判，搜索内抓取不再只走通用 webfetch；专用 API 失败仍回落原抓取链。
+- **文档与调研**：新增 cleanfetch 本地 HTML 提取 golden case、Firecrawl Local 抓取层优化项、医学/护理类免费托管 MCP 调研、nogon 五项设计借鉴与 SQLite 驱动替换评估、PDF OCR 供应商质量对照、2026-12-02 代码评审记录；同步更新 API、搜索、配置、架构、结果交付、安装与 README 中英文档。
 
 ### 变更
 
 - `firecrawl` / `youcom` 接入 `apipool` 与 `hybrid`，权重分别为 800 / 500；两者的零 Key 档默认不自动加入 `hybrid`，需显式 `enabled: true` 或写入 `apipool.engines`，防止国内访问困难的上游拖慢默认搜索。
+- 搜索缓存命名空间纳入 `firecrawl` / `youcom` 配置；切换这两个源的开关、Key 或代理设置会使旧缓存失效。
+- `go-webfetch` 升级到 `v0.3.1`，抓取结果新增最终地址与 PDF 解析后端等来源字段。
+- `result_ref` 响应新增元数据字段，长文本读取输出略增；分页偏移与 `total_chars` 均按 Unicode 码点计。
+- CLI `help` / `init` / 错误提示改为按配置语言渲染，并新增 `validate` / `doctor` 子命令说明。
+- 移除仓库内过期的 `.qwen/` 配置与部署环境细节；控制中心设置页同步 OCR 供应商顺序、LlamaParse 档位/月额度/超时与 LlamaCloud 凭据字段。
+
+### 修复
+
+- `cleanfetch` 跟随重定向后明确标注最终地址，`result_ref` 同时记录 `source_url`，避免 agent 把跳转前链接当成正文来源。
+- `result_ref` 对已有落盘文件补算总字符数与 `truncated`，长文分段读取不再只能依赖 `eof` 判断是否还有正文。
+- `fetch_top_n` 与 `cleanfetch` 的站点特判行为对齐，StackExchange / Wikipedia / arXiv 不再因入口不同得到不同正文质量。
+- MCP 工具结果统一清理不可见控制字符并加安全提示，降低提示注入、终端转义与隐藏文本风险；跨站浏览器请求不再能直接调用 `/mcp`。
+
+### 升级注意
+
+- 既有部署无需迁移；`firecrawl` / `youcom` 是可选新模式，默认不会自动加入 `hybrid`。
+- 使用 You.com 免费档时默认要求可用代理；若希望 API 供应商走代理，还需开启 `proxy.api_providers: true`（默认 false 强制直连）。
+- 使用 LlamaParse 需显式配置 `pdf_parser.llamaparse.token`；默认 `monthly_credits: 10000`，设为 `0` 或负数表示不限制并可能产生费用。购买额度后如需本月立即恢复，停服删除 `state_path` 账本再启动。
+- MCP 客户端会看到工具结果前的安全提示；浏览器类 MCP 客户端需同源或 loopback 开发来源，原生客户端不带 `Origin` 时不受影响。
+- `websearch-mcp-cli validate` 在发现错误时退出码为 1，适合放入启动脚本与 CI；`doctor` 会访问代理/本地服务端口，网络受限环境可用 `--offline`。
 
 ## v3.11.0 — 2026-11-27（React 控制中心、搜索预算与混合检索校准）
 

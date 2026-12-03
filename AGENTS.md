@@ -135,7 +135,9 @@ pkg/
 | TinyFish / Keenable 供应商（2026-10-24 接入） | TinyFish 仅 Key 档（免费搜索 12000 次/天、fetch 1000 URL/天，00:00 UTC 重置，国内直连实测无需代理）；Keenable 未配 Key 自动走 public 免 Key 端点（`X-Keenable-Title` 标识，按出口 IP 限流） | 均已注册（`tinyfish.*` / `keenable.*`）；两者默认不进 `apipool.engines`，hybrid 中 TinyFish 有 Key 即参与、Keenable 的 public 档需显式 `enabled: true` 才参与（质量待观察）；fetch 能力并入 cleanfetch 远端抓取链（沿用 `mcp_hub.fetch_mode`） |
 | `search_history` 本地历史（2026-10-24 接入，试验性） | smartsearch 成功后落本地 SQLite（FTS5），`search_history` MCP 工具全文检索；数据不出网，默认保留 30 天 | `search_history.enabled` 零值 = 不建库、不注册工具；实用性待真机确认，确认有价值后再转正式工具 |
 | PDFium DLL 文本后端（2026-11-14 接入，实验性） | purego 懒加载 `pdfium.dll` / `libpdfium.so` / `libpdfium.dylib`；Release 整包、GHCR 镜像、MCPB 与 npm 平台包都携带固定 `chromium/8152` 标准库（分别位于 `third_party/pdfium/<架构>/`、`/app/third_party/pdfium/<架构>/`、`server/third_party/pdfium/<架构>/`、`bin/third_party/pdfium/<架构>/`）；`pdf_parser.pdfium` 省略 enabled = 库存在才启用 fallback，`mode: primary` 可设为本地默认；34 条病态输入无挂死/panic，20p warm DLL 9.15ms vs ledongthuc 2.40ms；Linux `.so` 与真实 PDF 长跑未验证 | 默认 auto 只在库存在时启用；C 层 SIGSEGV 无法 recover，生产需 worker 隔离；wasm 退路冷启动 4.17s、峰值 503MB，勿当生产方案；CI 下载失败应让对应发布流程失败，不要静默跳过 PDFium |
-| LlamaParse CE 云端 OCR（2026-11-29 接入） | v2 Parse API（上传 / `source_url` / 轮询），CE 3 credits/页；默认顺序 MinerU → LlamaParse，额度耗尽/冷却/未配置在发请求前跳过；月账本 UTC 重置、用户自设 `monthly_credits`；上传超时与 job 超时分别归因；直连常规文件可用，大文件上传建议代理 | 默认关闭，仅配 `llamaparse.token` 后参与；不要恢复 qpdf 压缩门槛，病态 PDF 透传给上游用 413/超时判定；`MarkExhausted` 后购买 credits 需删账本或等新月 |
+| LlamaParse CE 云端 OCR（2026-11-29 接入，v3.11.1 发布） | v2 Parse API（上传 / `source_url` / 轮询），CE 3 credits/页；默认顺序 MinerU → LlamaParse，额度耗尽/冷却/未配置在发请求前跳过；月账本 UTC 重置、用户自设 `monthly_credits`；上传超时与 job 超时分别归因；直连常规文件可用，大文件上传建议代理 | 默认关闭，仅配 `llamaparse.token` 后参与；不要恢复 qpdf 压缩门槛，病态 PDF 透传给上游用 413/超时判定；`MarkExhausted` 后购买 credits 需删账本或等新月 |
+| Firecrawl / You.com 搜索源（2026-12-03 接入） | Firecrawl v2 Search：零 Key 档（出口 IP 每月 1000 credits）或 Bearer Key 池，支持 web/news 与时间范围，国内直连；You.com：有 Key 走 `ydc-index.io` REST，无 Key 走 `api.you.com/mcp/free` 免费 MCP（按出口 IP 每天 100 次），国内直连通常不可达，`youcom.proxy_required` 默认 true 快速失败 | 均已注册（`firecrawl.*` / `youcom.*`），权重 800 / 500；零 Key/免费档默认不自动加入 hybrid，需显式 `enabled: true` 或写入 `apipool.engines`；缓存命名空间已纳入两者配置 |
+| CLI 配置自检 `validate` / `doctor`（2026-12-03 接入） | `validate` 离线检查 YAML、未知键、mode/端口/Key/代理/来源/路径/PDF/看板；`doctor` 追加代理、Everything 与本地服务端口探测；支持 `--json`、`--timeout`、`--offline`，退出码 0/1 | 配置加载失败也输出 `config.load` 错误与汇总，不提前退出；检查不含 Key 值；实现住 `pkg/doctor`，CLI 入口 `cmd/cli/main.go` |
 | 国际化（i18n，2026-10-25 治理） | `language: auto|zh|en` 覆盖日志 / MCP 工具描述与参数 Schema / 控制中心 / 工具返回内容四面（八域）；文案住 `pkg/i18n/locales/<域>.<语言>.json`，go-i18n + x/text 运行时，审计测试 `pkg/i18n/catalog_test.go` 双向比对代码引用与目录条目 | 新增文案只动 JSON + 用 key，勿在调用点写裸字符串；MCP 描述注册时固化、改语言需重启；HTTP 面按 `Accept-Language` 每请求协商；工具返回内容只治理本服务自产文案（外部内容与 `format_md.go` 骨架不动）；改错误文案必须同步核对三处关键词判类 |
 | GitHub（2026-10-24 接入） | `api.github.com` 国内直连可达无需代理；匿名 search 10/min、core 60/h，PAT 提额 search 30/min、core 5000/h（官方 docs 核对）；github.com HTML 是 JS 渲染抓不到，搜索与 cleanfetch 仓库/blob 特判均优先走 REST API（`blob` 走 contents API 取原文——raw.githubusercontent CDN 国内无代理不可达，勿改回），API 失败自动回退（搜索回 Bing `site:github.com`，抓取回 webfetch → Jina 链）；code search 要求认证不做 | 已注册（`github.enabled`，默认关闭；`github.api_key`/`token_list` 配 PAT，env `GITHUB_TOKEN`）；限流冷却取 Retry-After / x-ratelimit-reset；EngineAdapters.GitHub 收接口类型（typed-nil 陷阱见 InitGithubEngine 注释） |
 | Firecrawl / You.com（2026-12-03 接入） | Firecrawl v2 Search 零 Key 档按出口 IP 每月 1000 credits，国内直连可用，配 Key 走 Bearer；You.com 免费 MCP 档按出口 IP 每天 100 次，国内直连通常超时，`proxy_required` 默认 true 时无代理快速失败 | 已注册（`firecrawl.*` / `youcom.*`）；零 Key 档默认不自动进 `hybrid`，需显式 `enabled: true` 或写入 `apipool.engines`；apipool 权重 800 / 500 |
@@ -200,15 +202,15 @@ docker build -t websearch-mcpserver .
 2. **预览版只发预览 tag**：tag 形如 `vX.Y.Z-preview.N`，release.yml 检测 `-preview` 自动 `--prerelease` 并跳过 GHCR；不进 CHANGELOG 正式版本区（记 Unreleased/预览段），不打 `-registry` tag、不进 MCP Registry。
 3. **外部贡献吸收必须显式署名**（开源尊重，硬规则）：压缩聚合不能丢失作者归属——author 字段 + GitHub noreply 邮箱保证提交在 GitHub 上关联到贡献者账号与头像；相关 commit message 追加 `Credit: 来自 PR #N（作者 @handle）…` 标注来源；CHANGELOG（中英）与预览版 release notes 中必须致谢贡献者并列明其贡献范围。
 
-## 当前状态与活跃待办（2026-11-27）
+## 当前状态与活跃待办（2026-12-03）
 
 > 已完成任务的详细交接已归档到 `.handoff/archive/agents-md-handoff-snapshot-2026-11-16.md`（不入库）；各专题证据保留在 `.handoff/<topic>.md`。
 
 ### 当前版本与未发布改动
 
-- 最新正式发布：`v3.11.0`（Release + GHCR + MCP Registry + npm 六包）；React 控制中心、外挂 UI / `no_ui`、PR #35 / #36 / #37、额度热路径优化与 go-webfetch v0.3.0 随该版本落地。
-- `v3.10.9` 之后的改动按功能聚合：控制中心后端与 React 控制台（@MattLYT，PR #35 / #36）、混合检索并行与学术缓存修复（@MattLYT，PR #37）、cleanfetch 代码块保留、额度准入退出热路径、控制中心外挂 UI 与 `no_ui` 构建、README 亮色配图。
-- 未发布：LlamaParse CE 作为第二 PDF OCR 供应商（`pkg/fetch/pdfocr` 抽象 + 月积分账本 + 上传/任务超时归因 + 控制中心月额度字段），golden case 结果见 `docs/pdf-parser-providers.md`。
+- 最新正式发布：`v3.11.1`（Release + GHCR + MCP Registry + npm 六包）；CLI `validate` / `doctor`、Firecrawl / You.com 搜索源、LlamaParse CE 第二 PDF OCR 供应商、MCP 不可信内容边界与抓取来源元数据随该版本落地。
+- `v3.11.1` 由 `v3.11.0` 之后的改动聚合：LlamaParse CE（`pkg/fetch/pdfocr` 抽象 + 月积分账本 + 上传/任务超时归因 + 控制中心月额度字段）、Firecrawl / You.com、`result_ref` 元数据与最终地址回填、`fetch_top_n` 站点特判复用、go-webfetch v0.3.1、CLI 配置自检，以及 cleanfetch 本地 HTML / Firecrawl Local / 医学 MCP / nogon / SQLite 驱动评估等文档。
+- `v3.11.0` 之前的功能：React 控制中心、外挂 UI / `no_ui`、PR #35 / #36 / #37、额度热路径优化与 go-webfetch v0.3.0。
 - 全新部署首次 `start` / `install` 会生成默认启用的 `dashboard.yaml`；已有配置不迁移。`dashboard.enabled:false` 跳过控制中心后端，`dashboard.ui.enabled:false` 只保留 API，`-tags no_ui` 从二进制移除前端资产。
 
 ### 待验证
