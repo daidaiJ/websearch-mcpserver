@@ -7,6 +7,8 @@
 > 2026-11-07 的 DSH 生态同类评估（含 Go 二进制分发到 dsh 插件市场的路径调研）已把**代码侧改进参考**合并进下面的「DSH 生态调研衍生的改进参考」小节；原始草稿 `docs/plans/2026-11-07-dsh-ecosystem-review.md` 按 `.gitignore` 不入库，仅本地留档。该轮已落地的是 npm / dsh 插件分发、文档引导与 Trusted Publishing 发布链路，**别把「已发版」当成「改进项已完成」**；D 系列与 Q/T/E 系列有重叠，立项前先对齐。
 >
 > 2026-11-19：[Firecrawl Local 抓取层优化项](firecrawl-local-optimization.md)（F1–F5，P0 = F1/F2；仅文档，待评审）。
+>
+> 2026-12-01：[cleanfetch 本地 HTML 提取 golden case](cleanfetch-local-html-golden-case.md)（X Article：go-webfetch 可提取全文，`cleanfetch` 入口仍限 http/https；L1–L5 待拍板）。
 
 ## 待办
 
