@@ -184,7 +184,7 @@ func fetchViaGithubAPI(ctx context.Context, rawURL string) (text string, matched
 // 命中则走专用 API，失败与 GitHub 一样回落常规抓取链（Jina 仍可能拿到正文）。
 func fetchViaSpecialist(ctx context.Context, rawURL string) (text string, matched bool, err error) {
 	started := time.Now()
-	text, provider, matched, err := sitefetch.FetchSpecialist(ctx, rawURL)
+	text, provider, matched, err := siteFetchSpecialist(ctx, rawURL)
 	if !matched {
 		return "", false, nil
 	}

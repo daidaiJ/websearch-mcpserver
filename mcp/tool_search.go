@@ -622,15 +622,18 @@ func isAntiBotFailure(err error) bool {
 	return false
 }
 
-// fetchPageContent fetch_top_n 的单条抓取路径：SSRF 预检 + HEAD 体积预检 +
-// webfetch 抓取 + 字节上限截断，与 cleanfetch 的 fetchCleanPage 同一套防线（F4）。
-// github.com 站点特判与 cleanfetch 同口径（JS 渲染页 webfetch 抓不到正文，
-// 优先 REST API）；webfetch 未就绪时惰性初始化，仍失败则报错（fail closed，F1）。
+// fetchPageContent fetch_top_n 的单条抓取路径：SSRF 预检 + 站点特判 +
+// HEAD 体积预检 + webfetch 抓取 + 字节上限截断，与 cleanfetch 的 fetchCleanPage
+// 同一套防线（F4）。github.com、StackExchange、Wikipedia、arXiv 与 cleanfetch
+// 同口径走站点 API；webfetch 未就绪时惰性初始化，仍失败则报错（fail closed，F1）。
 func fetchPageContent(ctx context.Context, rawURL string) (pageContent, error) {
 	if err := validateURLSecurity(rawURL); err != nil {
 		return pageContent{}, err
 	}
 	if text, matched, apiErr := fetchViaGithubAPI(ctx, rawURL); matched && apiErr == nil {
+		return pageContent{text: truncateFetchContent(text)}, nil
+	}
+	if text, matched, apiErr := fetchViaSpecialist(ctx, rawURL); matched && apiErr == nil {
 		return pageContent{text: truncateFetchContent(text)}, nil
 	}
 	if err := headCheck(ctx, rawURL); err != nil {
