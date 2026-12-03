@@ -83,6 +83,12 @@
   - 纯 Go 替代（wasm/wazero 或其他解析器）：无 C 依赖，代价是内存、冷启动与抽取质量。
   验收：固定 corpus 上首解 / 热解延迟、常驻与峰值内存、畸形输入存活率、部署与配置复杂度；结论回写 `docs/pdf-parser.md`，再决定是否调整默认加载策略与 worker 方案。当前先保持实验性进程内实现，不做行为变更。
 
+### 存储层性能验证
+
+- [ ] **S1. 评估 `liustack/sqlite` 替代 `modernc.org/sqlite`（待定，未实施）**
+  当前搜索缓存、遥测与守卫回放均使用 `modernc.org/sqlite v1.48.1`（纯 Go）。候选 `github.com/liustack/sqlite` v0.1.8 为 CGO-free 的 SQLite Go 汇编实现，上游基准声称点查、批量读和并发写明显快于 modernc；本项目需在真实 schema 与查询上验证是否有可感知收益，并核对 v0.1 API 稳定性、跨平台构建、DSN/错误语义与供应链风险。
+  评估方案、验收阈值与回退条件见 [sqlite-driver-evaluation.md](sqlite-driver-evaluation.md)。
+
 ### MCP 生态跟进
 
 - [x] **N1. TinyFish Search/Fetch REST provider（2026-10-24 拍板并落地）**
@@ -158,3 +164,4 @@
 
 - 同类项目对比（braintrust.dev 2026-09）：Parallel / You.com / Exa / TinyFish / Firecrawl / Brave Search API / Tavily——均为 API Key 商业服务；本项目的零 Key + 反检测 + 本地文件检索（Everything）是差异位，不建议追功能广度。
 - MCP 2026-07-28 spec 已由 Cloudflare MCP v2、GitHub MCP Server 跟进落地；go-sdk v1.8.0 对应就绪。
+- nogon 设计借鉴（2026-11）：MCP 不可信内容边界、能力 schema、抽取器链、分页游标、契约测试/doctor/端点注册表，详见 [nogon-improvement-proposals.md](nogon-improvement-proposals.md)。
