@@ -369,7 +369,7 @@ func fetchLocalPage(ctx context.Context, rawURL string) (string, error) {
 			jinaResult, jinaErr := jinaInst.Fetch(rawURL)
 			if jinaErr == nil {
 				recordProvider(telemetry.Event{Provider: "jina", Success: true, Duration: time.Since(started), ResultCount: 1})
-				return formatJinaResult(jinaResult), nil
+				return formatJinaResult(jinaResult, rawURL), nil
 			}
 			recordProvider(telemetry.Event{Provider: "jina", Success: false, Duration: time.Since(started), Error: jinaErr})
 			return "", fmt.Errorf("webfetch: %w; %s: %w", err, i18n.T("tool.cleanfetch.jina_fallback"), jinaErr)
@@ -385,7 +385,7 @@ func fetchLocalPage(ctx context.Context, rawURL string) (string, error) {
 			return "", fmt.Errorf("%s: %w", i18n.T("tool.cleanfetch.jina_failed"), jinaErr)
 		}
 		recordProvider(telemetry.Event{Provider: "jina", Success: true, Duration: time.Since(started), ResultCount: 1})
-		return formatJinaResult(jinaResult), nil
+		return formatJinaResult(jinaResult, rawURL), nil
 	}
 
 	return "", errors.New(i18n.T("tool.cleanfetch.no_fetcher_initialized"))
@@ -406,7 +406,7 @@ func textResult(s string) *mcp.CallToolResult {
 // resolvePDFPath 将 pdf_parser 的 path 规范为 webfetch 可消费的 URL。
 
 // formatJinaResult 将 Jina Reader 结果格式化为 Markdown 文本。
-func formatJinaResult(result *jina.FetchResult) string {
+func formatJinaResult(result *jina.FetchResult, requestedURL string) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "# %s\n\n", result.Title)
 	if result.Description != "" {
@@ -414,6 +414,9 @@ func formatJinaResult(result *jina.FetchResult) string {
 	}
 	if result.PublishedTime != "" {
 		fmt.Fprintf(&sb, "%s\n\n", i18n.T("tool.cleanfetch.published_time", "Time", result.PublishedTime))
+	}
+	if result.URL != "" && requestedURL != "" && result.URL != requestedURL {
+		fmt.Fprintf(&sb, "%s\n\n", i18n.T("tool.cleanfetch.final_url", "URL", result.URL))
 	}
 	sb.WriteString(result.Content)
 	return sb.String()
@@ -439,6 +442,7 @@ func formatWebFetchResult(result *webfetch.Result) string {
 		if meta != "" {
 			fmt.Fprintf(&sb, "%s\n\n", meta)
 		}
+		writeSourceURLNotice(&sb, result)
 		sb.WriteString(md)
 	} else {
 		// 大文本已存储到文件
@@ -448,11 +452,21 @@ func formatWebFetchResult(result *webfetch.Result) string {
 		if meta != "" {
 			fmt.Fprintf(&sb, "%s\n\n", meta)
 		}
+		writeSourceURLNotice(&sb, result)
 		fmt.Fprintf(&sb, "%s\n\n", i18n.T("tool.cleanfetch.saved_to_file", "Lines", result.TotalLines, "Chars", result.TotalChars))
 		fmt.Fprintf(&sb, "%s\n\n", i18n.T("tool.cleanfetch.file_path", "Path", result.FilePath))
 		sb.WriteString(savedResultReadNotice(result))
 	}
 	return sb.String()
+}
+
+// writeSourceURLNotice 只在最终 URL 与请求 URL 不同时输出，避免每条抓取
+// 都重复一遍已知 URL；重定向时它是判断正文来源的关键信息。
+func writeSourceURLNotice(sb *strings.Builder, result *webfetch.Result) {
+	if result == nil || result.SourceURL == "" || result.RequestedURL == "" || result.SourceURL == result.RequestedURL {
+		return
+	}
+	fmt.Fprintf(sb, "%s\n\n", i18n.T("tool.cleanfetch.final_url", "URL", result.SourceURL))
 }
 
 // markdownStartsWithH1 判断首个非空行是否为一级标题。

@@ -40,12 +40,18 @@ type ReadResultOutput struct {
 	EOF         bool   `json:"eof"`
 	ContentType string `json:"content_type,omitempty"`
 	SourceURL   string `json:"source_url,omitempty"`
+	StatusCode  int    `json:"status_code,omitempty"`
+	FetchedAt   string `json:"fetched_at,omitempty"`
+	ParseEngine string `json:"parse_engine,omitempty"`
 }
 
 type resultMeta struct {
 	totalChars  int64
 	contentType string
 	sourceURL   string
+	statusCode  int
+	fetchedAt   time.Time
+	parseEngine string
 }
 
 type resultFile struct {
@@ -56,6 +62,9 @@ type resultFile struct {
 	totalChars  int64
 	contentType string
 	sourceURL   string
+	statusCode  int
+	fetchedAt   time.Time
+	parseEngine string
 	// cacheChar/cacheByte 记录一次成功分页读取的终点（下一页首字符的字符
 	// 偏移与字节偏移），顺序续读直接 Seek 跳过逐 rune 扫描。cacheByte<0 表示
 	// 缓存未建立。任意 (char,byte) 边界对都正确，并发读者最后写入者胜。
@@ -81,9 +90,18 @@ func savedResultReadNotice(result *webfetch.Result) string {
 	if webfetchLazyCfg != nil && webfetchLazyCfg.CleanFetch.FileTTL > 0 {
 		ttl = time.Duration(webfetchLazyCfg.CleanFetch.FileTTL) * time.Hour
 	}
-	meta := resultMeta{contentType: "markdown"}
+	meta := resultMeta{
+		contentType: "markdown",
+		sourceURL:   result.SourceURL,
+		fetchedAt:   result.FetchedAt,
+		parseEngine: result.ParseEngine,
+	}
 	if result.TotalChars > 0 {
 		meta.totalChars = int64(result.TotalChars)
+	}
+	// 只记录异常状态码；2xx 是默认成功态，写入 result_ref 只会增加无谓 token。
+	if result.StatusCode >= 400 {
+		meta.statusCode = result.StatusCode
 	}
 	if result.ParseEngine != "" || result.PageCount > 0 {
 		meta.contentType = "pdf"
@@ -136,6 +154,9 @@ func registerResultFile(path string, ttl time.Duration, persistent bool, meta re
 		totalChars:  meta.totalChars,
 		contentType: meta.contentType,
 		sourceURL:   meta.sourceURL,
+		statusCode:  meta.statusCode,
+		fetchedAt:   meta.fetchedAt,
+		parseEngine: meta.parseEngine,
 	}
 	resultFiles.Unlock()
 	return i18n.T("tool.result.ref_notice", "Ref", ref, "Expires", expires.UTC().Format(time.RFC3339)), nil
@@ -241,6 +262,10 @@ func readSavedResult(ctx context.Context, _ *mcp.CallToolRequest, params *ReadRe
 		resultFiles.Unlock()
 	}
 	nextOffset := params.Offset + int64(count)
+	fetchedAt := ""
+	if !file.fetchedAt.IsZero() {
+		fetchedAt = file.fetchedAt.UTC().Format(time.RFC3339)
+	}
 	return nil, &ReadResultOutput{
 		Ref:         params.Ref,
 		Content:     body.String(),
@@ -251,6 +276,9 @@ func readSavedResult(ctx context.Context, _ *mcp.CallToolRequest, params *ReadRe
 		EOF:         err == io.EOF,
 		ContentType: file.contentType,
 		SourceURL:   file.sourceURL,
+		StatusCode:  file.statusCode,
+		FetchedAt:   fetchedAt,
+		ParseEngine: file.parseEngine,
 	}, nil
 }
 

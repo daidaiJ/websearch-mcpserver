@@ -505,6 +505,7 @@ func appendDiagnostics(text string, diag *searchcore.SearchDiagnostics, resultCo
 type pageContent struct {
 	text        string
 	savedToFile bool
+	sourceURL   string
 }
 
 type pageFetcher func(ctx context.Context, rawURL string) (pageContent, error)
@@ -568,7 +569,11 @@ func enrichTopN(ctx context.Context, results []search.SearchResult, n int, fetch
 					return
 				}
 			}
-			out[i].Content, out[i].ContentSaved = body.text, body.savedToFile
+			text := body.text
+			if !body.savedToFile && body.sourceURL != "" && body.sourceURL != u {
+				text = i18n.T("tool.cleanfetch.final_url", "URL", body.sourceURL) + "\n\n" + text
+			}
+			out[i].Content, out[i].ContentSaved = text, body.savedToFile
 		}(i, u)
 	}
 	wg.Wait()
@@ -657,7 +662,7 @@ func fetchPageContent(ctx context.Context, rawURL string) (pageContent, error) {
 	if strings.TrimSpace(res.Markdown) == "" {
 		return pageContent{}, fmt.Errorf("empty content")
 	}
-	return pageContent{text: truncateFetchContent(res.Markdown)}, nil
+	return pageContent{text: truncateFetchContent(res.Markdown), sourceURL: res.SourceURL}, nil
 }
 
 // formatSavedToFileResult 将 saved_to_file 模式结果格式化进搜索结果条目，
@@ -668,6 +673,7 @@ func formatSavedToFileResult(res *webfetch.Result) string {
 		sb.WriteString(res.Title)
 		sb.WriteString("\n\n")
 	}
+	writeSourceURLNotice(&sb, res)
 	fmt.Fprintf(&sb, "%s\n\n", i18n.T("tool.search.body_saved", "Lines", res.TotalLines, "Chars", res.TotalChars))
 	sb.WriteString(i18n.T("tool.search.body_file_path", "Path", res.FilePath))
 	fmt.Fprintf(&sb, "\n\n%s", savedResultReadNotice(res))
