@@ -55,7 +55,7 @@ func dumpSearchResultsIfOversizeWithFormatter(query string, results []search.Sea
 		log.ErrorT("log.mcp.smartsearch_overflow_persist_failed_falling_back", "err", err)
 		return "", false
 	}
-	hint, err := resultFileNotice(path, fetch.SearchOutputTTL)
+	hint, err := resultFileNotice(path, fetch.SearchOutputTTL, int64(charCount), "markdown")
 	if err != nil {
 		log.ErrorT("log.mcp.smartsearch_result_reference_creation_failed_falling", "err", err)
 		return "", false

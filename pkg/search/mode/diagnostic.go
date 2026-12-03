@@ -30,6 +30,10 @@ func NewDiagnosticSource(conf config.Config, id string, pool *provider.KeyPool) 
 		}
 	case "keenable":
 		engine = provider.NewKeenableSearch(pool, conf.Keenable.IsLive(), 0)
+	case "firecrawl":
+		engine = provider.NewFirecrawlSearch(pool, conf.Firecrawl.NumResults, conf.Firecrawl.NewsEnabled(), conf.BlackListHost)
+	case "youcom":
+		engine = newYouComFromConf(pool, conf)
 	case "baidu_web":
 		engine = InitBaiduWebEngine(conf)
 	case "bing":

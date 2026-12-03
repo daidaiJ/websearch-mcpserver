@@ -15,6 +15,8 @@ const knownCredentials: Record<string, { name?: string; title?: string; url?: st
   TENCENTCLOUD_WSA_APIKEY: { title: 'web.name.yuanbao', url: 'https://console.cloud.tencent.com/wsapi/index' },
   TINYFISH_API_KEY: { name: 'TinyFish', url: 'https://agent.tinyfish.ai/sign-up' },
   KEENABLE_API_KEY: { name: 'Keenable', url: 'https://app.keenable.ai/console' },
+  FIRECRAWL_API_KEY: { name: 'Firecrawl', url: 'https://www.firecrawl.dev/app/api-keys' },
+  YDC_API_KEY: { name: 'You.com', url: 'https://you.com/platform' },
   GITHUB_TOKEN: { name: 'GitHub', url: 'https://github.com/settings/tokens' },
   JINA_API_KEY: { name: 'Jina Reader', url: 'https://jina.ai/api-keys' },
   MINERU_TOKEN: { name: 'MinerU', url: 'https://mineru.net/api/manage/token' },

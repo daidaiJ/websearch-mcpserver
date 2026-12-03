@@ -146,5 +146,6 @@
   "tool.pdf.pages_range_over_limit": "the pages range {{.From}}-{{.To}} expands to more than the {{.Cap}}-page limit; list the specific pages with pages (e.g. \"1-{{.Cap}}\")",
   "tool.pdf.output_dir_local_only": "output_dir is only available for local PDF precise archival with a configured MinerU token",
   "tool.limits.server_busy": "Server concurrency limit reached; this call was not executed. Retry later.",
-  "tool.limits.fetch_shed": "Fetch concurrency limit reached; this fetch was not executed. Retry later."
+  "tool.limits.fetch_shed": "Fetch concurrency limit reached; this fetch was not executed. Retry later.",
+  "tool.cleanfetch.final_url": "> Final URL: {{.URL}}"
 }

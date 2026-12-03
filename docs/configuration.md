@@ -76,7 +76,7 @@ log_level: info             # debug / info / warn / error
 language: auto              # auto / zh / en；auto 按系统语言适配（Windows 用户默认区域、
                             # 类 Unix 的 LC_ALL/LC_MESSAGES/LANG），匹配不到中英时回落 en；
                             # 环境变量 WEBCRAWLER_LANGUAGE
-mode: engine                # baidu / apipool / tavily / exa / anysearch / doubao / yuanbao / hybrid / engine / mcphub
+mode: engine                # baidu / apipool / tavily / exa / anysearch / doubao / yuanbao / firecrawl / youcom / hybrid / engine / mcphub
 network: china              # 学术适配区域 china / international；不切换网页来源或豆包站点范围
 
 # 全局限流（对所有搜索引擎统一生效）
@@ -197,6 +197,30 @@ keenable:
   sk_list: []               # 多 Key 轮转列表（优先级高于 api_key）
   live: false               # fetch 是否强制源站实抓（true 可抓未索引 URL）
 
+# Firecrawl Search API（mode=firecrawl/apipool/hybrid 时可用；零 Key 档国内直连可用）
+# 零 Key：POST /v2/search 不带鉴权，按出口 IP 每月 1000 credits（实测约 500 次/月）；
+# 配 Key 后走 Bearer 鉴权档。零 Key 档默认不自动参与 hybrid，需显式 enabled: true
+# 或写入 apipool.engines。单次结果数上限 20，默认 5。
+firecrawl:
+  enabled: false            # API 源开关；零 Key 档需显式 true 才参与 hybrid
+  api_key: ""               # 环境变量: FIRECRAWL_API_KEY（fc- 前缀）
+  sk_list: []               # 多 Key 轮转列表（优先级高于 api_key）
+  num_results: 5            # 单次结果数（默认 5，上限 20）
+  include_news: false       # 同时请求 news 源（默认仅 web）
+
+# You.com Search API（mode=youcom/apipool/hybrid 时可用）
+# 有 Key 走 REST（X-API-Key）；无 Key 走免费 MCP（https://api.you.com/mcp/free，
+# 按出口 IP 每天 100 次查询）。国内直连通常超时，proxy_required 默认 true，
+# 无可解析代理时快速失败；国际出口可显式 false 允许直连。
+# 依赖代理时还需开启 proxy.api_providers: true（其默认 false 强制 API 供应商直连）。
+# 免费档默认不自动参与 hybrid，需显式 enabled: true 或写入 apipool.engines。
+youcom:
+  enabled: false            # API 源开关；免费 MCP 档需显式 true 才参与 hybrid
+  api_key: ""               # 环境变量: YDC_API_KEY（兼容 YOU_API_KEY）
+  sk_list: []               # 多 Key 轮转列表（优先级高于 api_key）
+  num_results: 10           # 单次结果数（默认 10，上限 50）
+  proxy_required: true      # 无可用代理时快速失败；国际出口可设 false 直连
+
 # Bing 引擎（兜底 + engine 模式主力，无需 Key）
 # 仅控制 Bing 源，不是 smartsearch 工具总开关
 bing:
@@ -288,7 +312,7 @@ academic:
 proxy:
   enabled: false          # 留空→自动检测；true→使用 endpoint；false→禁用
   endpoint: "http://127.0.0.1:7897"  # 仅 enabled: true 时生效
-  # API 供应商上游请求（百度千帆/Tavily/Exa/AnySearch/豆包/元宝/LLM 等）是否走代理。
+  # API 供应商上游请求（百度千帆/Tavily/Exa/AnySearch/豆包/元宝/Firecrawl/You.com/LLM 等）是否走代理。
   # 默认 false = 强制直连：即使系统设了 HTTP_PROXY/HTTPS_PROXY 环境变量也不会
   # 被静默劫持（供应商请求对环境变量代理免疫）。true 时与引擎代理共用
   # enabled/endpoint/自动检测同一套解析。
@@ -529,7 +553,7 @@ log:
 
 ## 搜索源与模式路由
 
-`baidu.enabled`、`tavily.enabled`、`exa.enabled`、`anysearch.enabled`、`doubao.enabled`、`yuanbao.enabled`、`tinyfish.enabled`、`keenable.enabled` 是各 API 的独立开关，省略时均视为 `true`，保持旧配置行为。关闭只停止参与路由，不删除 `api_key`、`sk_list` 或私密覆盖中的 Key。AnySearch 的有 Key 和无 Key 匿名档共用开关；Keenable 无 Key 时走 public 免 Key 档，但默认不自动参与 hybrid，需显式 `enabled: true` 或写入 `apipool.engines` 才启用；TinyFish 无 Key 时不参与（无匿名档）。`baidu.web_enabled` 单独控制百度网页源，不受 `baidu.enabled` 影响。元宝的 `yuanbao.monthly_limit` 在发请求前本地拦截，达到上限后该源按不可用处理，由其他来源回退。
+`baidu.enabled`、`tavily.enabled`、`exa.enabled`、`anysearch.enabled`、`doubao.enabled`、`yuanbao.enabled`、`tinyfish.enabled`、`keenable.enabled`、`firecrawl.enabled`、`youcom.enabled` 是各 API 的独立开关，省略时均视为 `true`，保持旧配置行为。关闭只停止参与路由，不删除 `api_key`、`sk_list` 或私密覆盖中的 Key。AnySearch 的有 Key 和无 Key 匿名档共用开关；Keenable 无 Key 时走 public 免 Key 档，但默认不自动参与 hybrid，需显式 `enabled: true` 或写入 `apipool.engines` 才启用；Firecrawl 零 Key 档与 You.com 免费 MCP 档同理，默认不自动参与 hybrid；You.com 无可用代理时按 `youcom.proxy_required` 快速失败。TinyFish 无 Key 时不参与（无匿名档）。`baidu.web_enabled` 单独控制百度网页源，不受 `baidu.enabled` 影响。元宝的 `yuanbao.monthly_limit` 在发请求前本地拦截，达到上限后该源按不可用处理，由其他来源回退。
 
 开关决定源是否允许使用，`mode` 决定从允许源中如何选用：
 
@@ -538,6 +562,8 @@ log:
 | `engine` | 仅组合已启用的网页源，不因 API 开关开启而添加 API |
 | `baidu` | 已启用且有 Key 的千帆 API，可回退至独立启用的百度网页源；无可用主源时使用已启用 Bing |
 | `tavily` / `exa` / `doubao` / `yuanbao` | 对应已启用且有 Key 的 API；不可用时使用已启用 Bing |
+| `firecrawl` | Firecrawl Search；无 Key 走零 Key 档，有 Key 走 Bearer 档；不可用时使用已启用 Bing |
+| `youcom` | You.com Search；无 Key 走免费 MCP 档，有 Key 走 REST；无可用代理时快速失败，不可用时使用已启用 Bing |
 | `anysearch` | 已启用的 AnySearch，有 Key 用 Key 池，否则匿名；关闭后仅可回退至已启用 Bing |
 | `apipool` | 按 `apipool.engines` 顺序过滤禁用/不可用 API，再执行轮转与失败切换；已启用的网页引擎作为末尾兜底；全部为空时可使用已启用 Bing |
 | `hybrid` | 并发组合已启用、可用的 API 与网页源；禁用源不参与，包括匿名 AnySearch |
@@ -629,6 +655,8 @@ dashboard:
 | `DOUBAO_SEARCH_API_KEY` | `doubao.api_key` | 豆包联网搜索 API Key（[控制台](https://console.volcengine.com/search-infinity/api-key)） |
 | `ASK_ECHO_SEARCH_INFINITY_API_KEY` | `doubao.api_key` | 火山官方 MCP 兼容变量名 |
 | `TENCENTCLOUD_WSA_APIKEY` | `yuanbao.api_key` | 腾讯云元宝搜索服务 API KEY（[控制台](https://console.cloud.tencent.com/wsapi/index)） |
+| `FIRECRAWL_API_KEY` | `firecrawl.api_key` | Firecrawl API Key（[控制台](https://www.firecrawl.dev/app/api-keys)）；不配 Key 走零 Key 档 |
+| `YDC_API_KEY` / `YOU_API_KEY` | `youcom.api_key` | You.com API Key（[控制台](https://you.com/platform)）；不配 Key 走免费 MCP 档 |
 | `LLM_BASE_URL` | `llm.base_url` | |
 | `LLM_API_KEY` | `llm.api_key` | |
 | `LLM_SUMMARY_PROGRESS_INTERVAL` | `llm.summary_progress_interval` | |
@@ -645,7 +673,7 @@ dashboard:
 |------|--------|------|
 | `port` | 8338 | stop/kill/status 无配置时也用此端口 |
 | `mode` | engine | 按模式组合允许源；不可用时仅可使用已启用回退，AnySearch 无 Key 可走匿名档 |
-| `baidu.enabled` / `tavily.enabled` / `exa.enabled` / `anysearch.enabled` / `doubao.enabled` / `yuanbao.enabled` / `tinyfish.enabled` / `keenable.enabled` | true（省略） | API 源独立开关；false 保留 Key，约束所有模式；AnySearch 匿名档同受约束 |
+| `baidu.enabled` / `tavily.enabled` / `exa.enabled` / `anysearch.enabled` / `doubao.enabled` / `yuanbao.enabled` / `tinyfish.enabled` / `keenable.enabled` / `firecrawl.enabled` / `youcom.enabled` | true（省略） | API 源独立开关；false 保留 Key，约束所有模式；AnySearch 匿名档同受约束；Firecrawl/You.com 零 Key 档默认不参与 hybrid |
 | `dashboard.write_allowed_networks` | [] | 运行态和验密操作的独立来源白名单。默认仅 loopback，非法条目使白名单整体回退 loopback。 |
 | `mcp_resources` | true | MCP Resource 观测开关：`search://capabilities` 与 `search://health`，只读、不含密钥、不占工具槽位 |
 | `mcp_stateless` | false | MCP 无状态 HTTP 模式：每个 POST 独立处理、免会话握手，便于水平扩展；GET SSE 返回 405 |
@@ -660,8 +688,8 @@ dashboard:
 | `memory.mode` | off | `off` 沿用 Go 默认 / `balanced` GOGC=75 空闲 60s 归还 / `aggressive` GOGC=40 空闲 10s 归还（2C2G 推荐） |
 | `memory.limit_mb` | 0 | >0 时设置 Go 软内存上限；0 = 不设 |
 | `apipool.strategy` | round-robin | `round-robin` 跨请求轮转供应商 / `priority` 固定优先级顺序 / `weighted` 加权随机 |
-| `apipool.engines` | [anysearch, baidu, tavily, exa] | 供应商优先级顺序，网页引擎兜底始终在末尾；`doubao`/`yuanbao`/`tinyfish`/`keenable` 不在默认列表，有 Key（keenable 也可无 Key）时显式加入 |
-| `apipool.weights` | anysearch=30000, baidu=1500, tavily=1200, exa=1200, doubao=500, yuanbao=0, tinyfish=1200, keenable=800 | weighted 策略单 Key 权重，实际权重按可用 Key 数累加；豆包 500 对齐免费档每月积分；元宝默认 0（后付费源不参与加权起始，需显式配权重）；TinyFish 1200 对齐免费搜索 12000 次/天，Keenable 800 为 public 免 Key 档 |
+| `apipool.engines` | [anysearch, baidu, tavily, exa] | 供应商优先级顺序，网页引擎兜底始终在末尾；`doubao`/`yuanbao`/`tinyfish`/`keenable`/`firecrawl`/`youcom` 不在默认列表，有 Key（keenable/firecrawl/youcom 也可无 Key）时显式加入 |
+| `apipool.weights` | anysearch=30000, baidu=1500, tavily=1200, exa=1200, doubao=500, yuanbao=0, tinyfish=1200, keenable=800, firecrawl=800, youcom=500 | weighted 策略单 Key 权重，实际权重按可用 Key 数累加；豆包 500 对齐免费档每月积分；元宝默认 0（后付费源不参与加权起始，需显式配权重）；TinyFish 1200 对齐免费搜索 12000 次/天，Keenable 800 为 public 免 Key 档，Firecrawl 800 对齐每月 1000 credits，You.com 500 对齐免费档每天 100 次 |
 | `apipool.mcphub_fallback` | false | 把 mcp_hub 托管 MCP 级联作为后备补充供应商，追加在已配置供应商之后、baidu_web 之前 |
 | `apipool.mcphub_dedupe` | true | 跳过与 apipool 已启用供应商同源的托管 server（anysearch/exa），避免同一出口 IP 叠加限流 |
 | `doubao.version` | global | Global / Custom；两版并发走 hybrid，适配器内不提供 both |
@@ -676,6 +704,12 @@ dashboard:
 | `tinyfish.enabled` | true（省略） | TinyFish 源开关；无 Key 时该源不参与（仅 Key 档） |
 | `keenable.enabled` | true（省略） | Keenable 源开关；无 Key 时 public 免 Key 档仍需显式 `true` 才参与 hybrid |
 | `keenable.live` | false | fetch 是否强制源站实抓（true 可抓未索引 URL，跳过索引副本） |
+| `firecrawl.enabled` | true（省略） | Firecrawl 源开关；无 Key 时零 Key 档仍需显式 `true` 才参与 hybrid |
+| `firecrawl.num_results` | 5 | 单次结果数（上限 20）；零 Key 额度按结果计，默认保守 |
+| `firecrawl.include_news` | false | 同时请求 news 源；默认只用 web |
+| `youcom.enabled` | true（省略） | You.com 源开关；无 Key 时免费 MCP 档仍需显式 `true` 才参与 hybrid |
+| `youcom.num_results` | 10 | 单次结果数（上限 50） |
+| `youcom.proxy_required` | true | 无可用代理时快速失败；国际出口可设 false 直连 |
 | `tavily.include_raw_content` | true | Tavily 请求返回页面原文（raw_content，快速路径）；显式 false 退回摘要片段 |
 | `exa.include_text` | true | Exa 请求返回页面正文（contents.text） |
 | `exa.text_max_characters` | 3000 | Exa 正文最大字符数 |
@@ -697,7 +731,7 @@ dashboard:
 | `academic.disable_doaj` | false | DOAJ 开放获取期刊，国内可直连 |
 | `proxy.enabled` | 未设置 | 未设置时自动检测系统代理；显式 false 禁用；显式 true 使用 endpoint |
 | `proxy.endpoint` | `http://127.0.0.1:7897` | 仅 `enabled: true` 时生效 |
-| `proxy.api_providers` | false | API 供应商上游请求（千帆/Tavily/Exa/AnySearch/豆包/元宝/LLM）是否走代理；false 强制直连，环境变量代理不生效 |
+| `proxy.api_providers` | false | API 供应商上游请求（千帆/Tavily/Exa/AnySearch/豆包/元宝/Firecrawl/You.com/LLM）是否走代理；false 强制直连，环境变量代理不生效 |
 | `cleanfetch.enabled` | false | 仅启用 URL 抓取；工具始终注册，result_ref 正文读取与 `fetch_top_n` 不受限 |
 | `cleanfetch.file_ttl_hours` | 24 | |
 | `cleanfetch.max_inline_lines` | 100 | |

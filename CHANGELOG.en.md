@@ -2,6 +2,18 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## Unreleased
+
+### Added
+
+- **Firecrawl Search (keyless available)**: new `firecrawl` search mode and provider adapter using the Firecrawl v2 Search API, with `web` / `news` sources, time ranges, and key pools. With no key it uses the keyless tier (anonymous allowance counted per egress IP); `FIRECRAWL_API_KEY` switches to Bearer auth. HTTP 402 is treated as quota exhaustion and rotates to the next key. Directly reachable from China.
+- **You.com Search (free MCP tier / REST key tier)**: new `youcom` search mode. With `YDC_API_KEY` (or `YOU_API_KEY`) it uses the `ydc-index.io` REST API, returning highlights and `page_age`; without a key it calls the `you-search` tool on `api.you.com/mcp/free`. Direct access from China usually times out, so `youcom.proxy_required` (default true) fails fast when no proxy is available instead of slowing every search; international egress can set it to false.
+- **Fetch source metadata**: `result_ref` from `cleanfetch` / `fetch_top_n` now includes `source_url` (final URL after redirects), `status_code` (error statuses only), `fetched_at` (RFC3339 UTC), and `parse_engine` (PDF backend). When the final URL differs from the requested URL, the body gains a one-line notice. Empty optional fields are omitted to keep token cost down.
+
+### Changed
+
+- `firecrawl` and `youcom` join `apipool` and `hybrid` with weights 800 and 500. Their keyless tiers do not auto-join `hybrid`; enable them explicitly with `enabled: true` or by adding them to `apipool.engines`, so upstreams with poor China access cannot slow default searches.
+
 ## v3.11.0 — 2026-11-27 (React control center, search budget, and mixed-search calibration)
 
 > Credits: the dashboard backend and React console come from PRs [#35](https://github.com/daidaiJ/websearch-mcpserver/pull/35) and [#36](https://github.com/daidaiJ/websearch-mcpserver/pull/36) by [@MattLYT](https://github.com/MattLYT); concurrent mixed-source search, all-failure handling, and academic cache fixes come from PR [#37](https://github.com/daidaiJ/websearch-mcpserver/pull/37). Merge commits preserve the original authorship; the maintainer side added the external UI, `no_ui` build, quota hot-path optimization, partial-academic cache semantics, security boundaries, and documentation.

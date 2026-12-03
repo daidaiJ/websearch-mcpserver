@@ -7,9 +7,9 @@ import './capabilities.css';
 import './settings-core.css';
 
 const routeModes = ['hybrid', 'engine', 'apipool', 'mcphub'] as const;
-const singleProviders = ['baidu', 'tavily', 'exa', 'anysearch', 'doubao', 'yuanbao'] as const;
+const singleProviders = ['baidu', 'tavily', 'exa', 'anysearch', 'doubao', 'yuanbao', 'firecrawl', 'youcom'] as const;
 const providers = { baidu: 'Baidu Qianfan', baidu_web: 'Baidu', tavily: 'Tavily', exa: 'Exa', anysearch: 'AnySearch',
-  doubao: 'Doubao', yuanbao: 'Yuanbao', tinyfish: 'TinyFish', keenable: 'Keenable', mcphub: 'MCPHub', bing: 'Bing',
+  doubao: 'Doubao', yuanbao: 'Yuanbao', firecrawl: 'Firecrawl', youcom: 'You.com', tinyfish: 'TinyFish', keenable: 'Keenable', mcphub: 'MCPHub', bing: 'Bing',
   duckduckgo: 'DuckDuckGo', google: 'Google', googlenews: 'Google News', so360: '360 Search', wikipedia: 'Wikipedia', github: 'GitHub' } as const;
 
 function providerLabel(id: string) {
@@ -165,6 +165,8 @@ export default function SettingsRoute({ refresh: _refresh }: { refresh: number }
     anysearch: t('web.mode.anysearch_api_with_keys_it_rotates_the_key_pool_without_keys'),
     doubao: t('web.mode.doubao_web_search_global_custom_requires_doubao_search_api_k'),
     yuanbao: t('web.mode.tencent_cloud_yuanbao_search_api_key_mode_requires_tencentcl'),
+    firecrawl: t('web.mode.firecrawl_search_zero_key_tier_or_bearer_key_with_fallback'),
+    youcom: t('web.mode.youcom_search_with_a_key_it_uses_rest_without_a_key_the_free'),
   };
 
   return <div className="set-core">

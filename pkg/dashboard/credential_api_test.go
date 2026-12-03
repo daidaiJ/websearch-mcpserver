@@ -37,9 +37,13 @@ type credentialAPIView struct {
 
 var credentialTestNames = []string{
 	"BAIDU_SK", "TAVILY_SK", "EXA_API_KEY", "ANYSEARCH_API_KEY", "DOUBAO_SEARCH_API_KEY",
-	"TENCENTCLOUD_WSA_APIKEY", "TINYFISH_API_KEY", "KEENABLE_API_KEY", "GITHUB_TOKEN", "JINA_API_KEY",
+	"TENCENTCLOUD_WSA_APIKEY", "TINYFISH_API_KEY", "KEENABLE_API_KEY", "FIRECRAWL_API_KEY", "YDC_API_KEY",
+	"GITHUB_TOKEN", "JINA_API_KEY",
 	"MINERU_TOKEN", "LLAMA_CLOUD_API_KEY", "LLM_API_KEY", "SEMANTIC_SCHOLAR_API_KEY", "OPENALEX_API_KEY", "UNPAYWALL_EMAIL",
 }
+
+// credentialMultiCount 是 credentialTestNames 前缀里带 Key 池（sk_list/token_list）的条目数。
+const credentialMultiCount = 11
 
 func credentialFixture(t *testing.T, yaml string) (func() *config.Config, string) {
 	t.Helper()
@@ -240,7 +244,7 @@ func TestCredentialCatalogEnvironmentMutationAndReadOnlyAuth(t *testing.T) {
 	t.Setenv("WEBSEARCH_TOKEN", auth)
 	mux := credentialMux(load())
 	view := readCredentialAPI(t, mux)
-	if len(view.Credentials) != 17 || view.PendingRestart || view.Revision == "" {
+	if len(view.Credentials) != 19 || view.PendingRestart || view.Revision == "" {
 		t.Fatal("credential catalog or running baseline is incomplete")
 	}
 	authStatus := view.Credentials["WEBSEARCH_TOKEN"]
@@ -255,7 +259,7 @@ func TestCredentialCatalogEnvironmentMutationAndReadOnlyAuth(t *testing.T) {
 	}
 	for index, name := range credentialTestNames {
 		status := view.Credentials[name]
-		if status.Count != 1 || !slices.Equal(status.Sources, []string{"env"}) || status.Multi != (index < 9) {
+		if status.Count != 1 || !slices.Equal(status.Sources, []string{"env"}) || status.Multi != (index < credentialMultiCount) {
 			t.Fatalf("incorrect environment credential metadata for %s", name)
 		}
 		action := "set"
@@ -275,7 +279,7 @@ func TestCredentialCatalogEnvironmentMutationAndReadOnlyAuth(t *testing.T) {
 	for index, name := range credentialTestNames {
 		status := view.Credentials[name]
 		wantSources := []string{"overlay"}
-		if index < 9 {
+		if index < credentialMultiCount {
 			wantSources = []string{"env", "overlay"}
 		}
 		if status.Count != len(wantSources) || !slices.Equal(status.Sources, wantSources) {
@@ -290,7 +294,7 @@ func TestCredentialCatalogEnvironmentMutationAndReadOnlyAuth(t *testing.T) {
 	view = readCredentialAPI(t, mux)
 	for index, name := range credentialTestNames {
 		status := view.Credentials[name]
-		if (index < 9 && (status.Count != 1 || !slices.Equal(status.Sources, []string{"env"}))) || (index >= 9 && status.Count != 0) {
+		if (index < credentialMultiCount && (status.Count != 1 || !slices.Equal(status.Sources, []string{"env"}))) || (index >= credentialMultiCount && status.Count != 0) {
 			t.Fatalf("deletion did not take effect after restart for %s", name)
 		}
 	}

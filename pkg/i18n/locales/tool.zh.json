@@ -145,5 +145,6 @@
   "tool.pdf.pages_range_over_limit": "pages 区间 {{.From}}-{{.To}} 展开后超过 {{.Cap}} 页上限，请用 pages 指定具体页码（如 \"1-{{.Cap}}\"）",
   "tool.pdf.output_dir_local_only": "output_dir 仅用于已配置 MinerU Token 的本地 PDF 精准归档",
   "tool.limits.server_busy": "服务端并发已达上限，本次调用未执行；请稍后重试",
-  "tool.limits.fetch_shed": "抓取并发已达上限，本次抓取未执行；请稍后重试"
+  "tool.limits.fetch_shed": "抓取并发已达上限，本次抓取未执行；请稍后重试",
+  "tool.cleanfetch.final_url": "> 最终地址：{{.URL}}"
 }

@@ -35,10 +35,12 @@
 | `anysearch` | AnySearch API ([get key](https://www.anysearch.com/console/api-keys)); anonymous tier (no auth header, IP-rate-limited) when keyless | `ANYSEARCH_API_KEY` (optional) |
 | `doubao` | Doubao Search Global / Custom ([get key](https://console.volcengine.com/search-infinity/api-key)) | `DOUBAO_SEARCH_API_KEY` |
 | `yuanbao` | Tencent Yuanbao Search (API KEY mode; [docs](https://cloud.tencent.com/document/product/1806/130615)) | `TENCENTCLOUD_WSA_APIKEY` |
-| `hybrid` | Full mix (Anysearch + Baidu AI + Baidu web + so360 + Sogou + Mojeek + Wikipedia + Google News + GitHub if enabled + Tavily + Exa + Doubao if keyed + Yuanbao if keyed + TinyFish if keyed + Keenable if keyed or explicitly enabled + Bing + DuckDuckGo + Google) | All optional |
+| `firecrawl` | Firecrawl Search ([docs](https://docs.firecrawl.dev)); keyless tier (1,000 credits per egress IP per month) when no key | `FIRECRAWL_API_KEY` (optional) |
+| `youcom` | You.com Search ([docs](https://you.com/docs)); free MCP tier (100 queries per egress IP per day) when no key; a proxy is usually required from mainland networks | `YDC_API_KEY` (optional) |
+| `hybrid` | Full mix (Anysearch + Baidu AI + Baidu web + so360 + Sogou + Mojeek + Wikipedia + Google News + GitHub if enabled + Tavily + Exa + Doubao if keyed + Yuanbao if keyed + TinyFish if keyed + Keenable if keyed or explicitly enabled + Firecrawl if keyed or explicitly enabled + You.com if keyed or explicitly enabled + Bing + DuckDuckGo + Google) | All optional |
 | `mcphub` | Keyless hosted-MCP cascade: parallel → anysearch → exa → firecrawl, cool down and switch on failure; optional per-server key | **None** (optional key) |
 
-> All modes auto-fallback on primary engine failure. Auto-degrades to `engine` mode when keys are missing. `baidu`/`tavily`/`exa`/`anysearch`/`doubao`/`yuanbao` all support `sk_list` multi-key rotation (duplicate keys within one provider are deduplicated automatically); `sk_list` falls back to `api_key` as a single-element list when empty.
+> All modes auto-fallback on primary engine failure. Single-provider modes that require a key auto-degrade to `engine`; AnySearch / Firecrawl / You.com have keyless tiers and are exempt. When You.com relies on a proxy, also enable `proxy.api_providers: true`; otherwise it fails fast as if no proxy were available. `baidu`/`tavily`/`exa`/`anysearch`/`doubao`/`yuanbao`/`firecrawl`/`youcom` all support `sk_list` multi-key rotation (duplicate keys within one provider are deduplicated automatically); `sk_list` falls back to `api_key` as a single-element list when empty.
 >
 > **Recommended**: use **`mcphub` for zero-key deployments** (hosted-MCP cascade with cooldown and local-engine/Bing degradation) and **`apipool` when API keys are available** (multi-provider key rotation with automatic failover and web-engine fallback). `engine` remains the choice when only local web engines are needed and MCP is not desired.
 
@@ -53,8 +55,10 @@
 | `anysearch` | AnySearch; key-pool rotation with keys, anonymous tier (no auth header, IP-rate-limited) when keyless |
 | `doubao` | Doubao Search Global/Custom (`doubao.version`); falls back to Bing when no key |
 | `yuanbao` | Tencent Yuanbao Search (API KEY mode); once the local monthly cap is hit the source is treated as unavailable and falls back to Bing |
-| `apipool` | Rotates anysearch / baidu / tavily / exa in configured order (`doubao` / `yuanbao` / `tinyfish` / `keenable` must be listed in `apipool.engines`), Baidu web search always last |
-| `hybrid` | Anysearch + Baidu AI + Baidu web + so360 + Sogou + Mojeek + Wikipedia + Google News + GitHub (if enabled) + Tavily + Exa + Doubao (if keyed) + Yuanbao (if keyed) + TinyFish (if keyed) + Keenable (if keyed or explicitly enabled) + Bing + Google + DuckDuckGo, concurrent |
+| `firecrawl` | Firecrawl Search; keyless tier without a key, Bearer tier with one; falls back to Bing when unavailable |
+| `youcom` | You.com Search; free MCP tier without a key, REST with one; fails fast without a proxy and falls back to Bing |
+| `apipool` | Rotates anysearch / baidu / tavily / exa in configured order (`doubao` / `yuanbao` / `tinyfish` / `keenable` / `firecrawl` / `youcom` must be listed in `apipool.engines`), Baidu web search always last |
+| `hybrid` | Anysearch + Baidu AI + Baidu web + so360 + Sogou + Mojeek + Wikipedia + Google News + GitHub (if enabled) + Tavily + Exa + Doubao (if keyed) + Yuanbao (if keyed) + TinyFish (if keyed) + Keenable (if keyed or explicitly enabled) + Firecrawl (if keyed or explicitly enabled) + You.com (if keyed or explicitly enabled) + Bing + Google + DuckDuckGo, concurrent |
 | `mcphub` | Cascades hosted MCP servers in `mcp_hub.servers` order (default parallel → anysearch → exa → firecrawl), one per request; cools down and switches on failure, falls back to Bing when all fail |
 
 ---
@@ -74,6 +78,8 @@
 | `anysearch` | AnySearch API (built-in local blacklist filtering) | ❌ | No |
 | `doubao` | Doubao Search Global/Custom API (local blacklist; Custom returns score) | ✅ | No |
 | `yuanbao` | Tencent Yuanbao Search API KEY mode (local blacklist; returns a 0-1 relevance score) | ✅ | No |
+| `firecrawl` | Firecrawl Search API (keyless or Bearer tier; optional news source) | ❌ | No (keyless tier is directly reachable from mainland networks) |
+| `youcom` | You.com Search API (REST with a key, free MCP without; structured `page_age` dates) | ❌ | Yes (the free tier requires a proxy by default) |
 | `baidu_api` | Baidu Qianfan search (`enable_ai_search` controls endpoint) | ❌ | No |
 | `so360` | 360 Search (HTML, second Chinese index; disabled by default, enable via `so360.enabled`) | ❌ | No |
 | `sogou` | Sogou Search (HTML, third Chinese index; disabled by default, enable via `sogou.enabled`; antispider blocks surface as that engine's failure) | ❌ | No |
@@ -251,7 +257,7 @@ apipool:
 - **`priority`**: always starts from the first provider; exhausts all SKs → switches to next provider → web-engine fallback
 - **`weighted`**: weighted-random selection of the starting provider, which naturally spreads request bursts across providers. A provider's effective weight = **configured weight × currently available SK count** (auto-shrinks when SKs cool down, self-healing); providers absent from the weight table count as 1; an explicit `0` excludes a provider from weighted starting selection (it stays in the failure-switch chain); when all weights are 0 it degrades to round-robin. The web-engine fallback has no key pool and a fixed weight of 1
 
-**Default weights** (overridable via `apipool.weights`): `anysearch=30000`, `baidu=1500`, `tavily=1200`, `exa=1200`, `doubao=500` (free-tier monthly credits), `tinyfish=1200` (12,000 free searches/day), `keenable=800` (keyless public tier, per-IP rate limit)
+**Default weights** (overridable via `apipool.weights`): `anysearch=30000`, `baidu=1500`, `tavily=1200`, `exa=1200`, `doubao=500` (free-tier monthly credits), `tinyfish=1200` (12,000 free searches/day), `keenable=800` (keyless public tier, per-IP rate limit), `firecrawl=800` (keyless tier, 1,000 credits/month), `youcom=500` (free tier, 100 queries/day)
 
 **Workflow**: select provider → `pool.Next()` → call API → success / mark key cooldown 30 min → retry next SK in same provider → all exhausted → next provider → all failed → web-engine fallback
 
@@ -336,7 +342,7 @@ Degradation and safety:
 | `depth` | string | ❌ | Depth preset: `fast` (no body fetch) / `balanced` (default, follows `fetch_top_n`) / `deep` (fetches the top 3 bodies and enables a 24,000-character budget by default); explicit `fetch_top_n` / `max_chars` win. Shapes web result bodies only |
 | `sources` | string[] | ❌ | Source types: `web` (default) / `academic`; both may be requested, and `academic` requires `academic.enabled=true` |
 | `max_chars` | int | ❌ | Total web-body character budget for this call, shared across web results; omit or `0` for no extra trimming. When exceeded, the budget is allocated in result order: leading results keep their bodies first, each entry retains at least 200 characters (a tiny budget starts from the first entry), and the tail is truncated with a hint to read the full text via `cleanfetch`. Affects web sources only |
-| `fetch_top_n` | int | ❌ | Body-fetch mode: when omitted, behaves as before — only engine/provider-provided content is returned (server config `smartsearch.fetch_top_n` can change the default, default `0` = no fetch); `0` means title+snippet+URL only; `1-5` obtains page-original text for the top N results — API engines that support full-text params (Tavily/Exa/Doubao) use the fast path directly, web engines fetch internally (no `cleanfetch.enabled` needed, webfetch lazily initializes); results already carrying sufficient body text are skipped; anti-bot blocks (JS challenge/WAF) are explicitly annotated on the result |
+| `fetch_top_n` | int | ❌ | Body-fetch mode: when omitted, behaves as before — only engine/provider-provided content is returned (server config `smartsearch.fetch_top_n` can change the default, default `0` = no fetch); `0` means title+snippet+URL only; `1-5` obtains page-original text for the top N results — API engines that support full-text params (Tavily/Exa/Doubao) use the fast path directly, web engines fetch internally (no `cleanfetch.enabled` needed, webfetch lazily initializes); results already carrying sufficient body text are skipped; anti-bot blocks (JS challenge/WAF) are explicitly annotated on the result; redirected pages gain a final-URL line before the body |
 | `include_domains` | string[] | ❌ | Keep only web results from these domains (subdomains included), up to 20 entries; `example.com`, `www.example.com`, `*.example.com` and full URLs are normalized to a host. Omit to leave the whitelist unset; exclusions win when both lists match. Filtering runs before body fetching and result truncation |
 | `exclude_domains` | string[] | ❌ | Drop web results from these domains (subdomains included), up to 20 entries; same input forms as `include_domains`. Takes precedence over the whitelist, and dropped results are not fetched by `fetch_top_n`. Applies to web sources only |
 
@@ -443,7 +449,7 @@ For remote PDFs or local text extraction without a token, omitting `pages` reque
 
 #### cleanfetch Saved Result Reading
 
-Always registered; accepts only this service's `result_ref`. Start with `cleanfetch(result_ref, offset=0, limit=4096)` and continue with `next_offset` until `eof=true`; each page returns up to 8192 Unicode code points in `content`. The response carries a single JSON text body and no longer duplicates it in `structuredContent`. No Docker or host file access is needed, and the source is not requested again. Existing `/mcp` authentication applies. References survive MCP session changes but not restart, expiry, cleanup or detected identity/size/modification-time changes. See the [API contract](api.en.md#reading-long-results).
+Always registered; accepts only this service's `result_ref`. Start with `cleanfetch(result_ref, offset=0, limit=4096)` and continue with `next_offset` until `eof=true`; each page returns up to 8192 Unicode code points in `content`. The response also reports `total_chars`, `truncated`, `content_type`, and source metadata `source_url` (final URL), `status_code` (errors only), `fetched_at`, and `parse_engine` (PDF). The response carries a single JSON text body and no longer duplicates it in `structuredContent`. No Docker or host file access is needed, and the source is not requested again. Existing `/mcp` authentication applies. References survive MCP session changes but not restart, expiry, cleanup or detected identity/size/modification-time changes. See the [API contract](api.en.md#reading-long-results).
 
 ### `file_search` — Local File Quick Search
 

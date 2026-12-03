@@ -80,12 +80,14 @@ func registerTools(server *mcp.Server, conf config.Config) {
 			addTool(server, &mcp.Tool{
 				Name:        "smartsearch",
 				Description: searchDesc,
+				Annotations: readOnlyAnnotations(true, false),
 			}, WebSearchWithIntent)
 			log.InfoT("log.mcp.available_tool_smartsearch_with_intent")
 		} else {
 			addTool(server, &mcp.Tool{
 				Name:        "smartsearch",
 				Description: searchDesc,
+				Annotations: readOnlyAnnotations(true, false),
 			}, WebSearchNoIntent)
 			log.InfoT("log.mcp.available_tool_smartsearch_no_intent_llm")
 		}
@@ -100,6 +102,7 @@ func registerTools(server *mcp.Server, conf config.Config) {
 		addTool(server, &mcp.Tool{
 			Name:        "academicsearch",
 			Description: acadDesc,
+			Annotations: readOnlyAnnotations(true, false),
 		}, AcademicSearchHandler)
 		log.InfoT("log.mcp.available_tool_academicsearch_engines", "academicEngines", academicSearcher.AcademicEngines())
 		setState("academicsearch", "registered")
@@ -111,7 +114,7 @@ func registerTools(server *mcp.Server, conf config.Config) {
 	addTool(server, &mcp.Tool{
 		Name:        "cleanfetch",
 		Description: i18n.T("mcp.tool.cleanfetch.desc"),
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: new(bool)},
+		Annotations: readOnlyAnnotations(true, false),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, params *CleanFetchParams) (*mcp.CallToolResult, any, error) {
 		return cleanFetch(ctx, req, params, conf.CleanFetch.Enabled)
 	})
@@ -136,6 +139,7 @@ func registerTools(server *mcp.Server, conf config.Config) {
 		addTool(server, &mcp.Tool{
 			Name:        "pdf_parser",
 			Description: pdfDesc,
+			Annotations: readOnlyAnnotations(true, false),
 		}, PDFParserHandler)
 		log.InfoT("log.mcp.available_tool_pdf_parser")
 		setState("pdf_parser", "registered")
@@ -151,7 +155,7 @@ func registerTools(server *mcp.Server, conf config.Config) {
 		addTool(server, &mcp.Tool{
 			Name:        "search_history",
 			Description: histDesc,
-			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: new(bool)},
+			Annotations: readOnlyAnnotations(false, true),
 		}, SearchHistoryHandler)
 		log.InfoT("log.mcp.available_tool_search_history")
 		setState("search_history", "registered")
@@ -183,7 +187,7 @@ func RegisterRouter(mux *http.ServeMux, conf config.Config) {
 		// GET（SSE 长连）返回 405。对齐 MCP 2026-07-28 stateless-first 方向。
 		Stateless: conf.MCPStateless,
 	})
-	mux.Handle("/mcp", AuthMiddleware(conf, http.StripPrefix("/mcp", handler)))
+	mux.Handle("/mcp", validateMCPOrigin(AuthMiddleware(conf, http.StripPrefix("/mcp", handler))))
 }
 
 // AuthMiddleware 业务端点鉴权中间件。

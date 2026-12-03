@@ -280,6 +280,38 @@ func BuildYuanbaoMode(conf config.Config, pool *provider.KeyPool, fallback *adap
 	return newYuanbaoFromConf(pool, conf)
 }
 
+// BuildFirecrawlMode Firecrawl Search 单引擎模式：有 Key 走 Bearer 档，
+// 无 Key 走零 Key 档（按出口 IP 每月 1000 credits）。
+func BuildFirecrawlMode(conf config.Config, pool *provider.KeyPool, fallback *adapter.BingSearchAdapter) core.SearchInf {
+	if !conf.APISourceEnabled("firecrawl") {
+		log.ErrorT("log.search.mode.mode_firecrawl_api_source_disabled")
+		if conf.Bing.Enabled && fallback != nil {
+			return fallback
+		}
+		return nil
+	}
+	if pool == nil {
+		log.InfoT("log.search.mode.mode_firecrawl_no_key_configured_using")
+	}
+	return provider.NewFirecrawlSearch(pool, conf.Firecrawl.NumResults, conf.Firecrawl.NewsEnabled(), conf.BlackListHost)
+}
+
+// BuildYouComMode You.com Search 单引擎模式：有 Key 走 REST，无 Key 走免费 MCP。
+// You.com 从国内直连通常超时，proxy_required 默认 true；无代理时快速失败。
+func BuildYouComMode(conf config.Config, pool *provider.KeyPool, fallback *adapter.BingSearchAdapter) core.SearchInf {
+	if !conf.APISourceEnabled("youcom") {
+		log.ErrorT("log.search.mode.mode_youcom_api_source_disabled")
+		if conf.Bing.Enabled && fallback != nil {
+			return fallback
+		}
+		return nil
+	}
+	if pool == nil {
+		log.InfoT("log.search.mode.mode_youcom_no_key_configured_using")
+	}
+	return newYouComFromConf(pool, conf)
+}
+
 // ProviderPools groups the optional API-key pools by provider. Named fields
 // keep call sites readable and stop a new provider from silently shifting
 // positional arguments.
@@ -292,6 +324,8 @@ type ProviderPools struct {
 	Yuanbao   *provider.KeyPool
 	Tinyfish  *provider.KeyPool
 	Keenable  *provider.KeyPool
+	Firecrawl *provider.KeyPool
+	YouCom    *provider.KeyPool
 }
 
 // BuildApipoolMode API Key 池轮转模式：每次请求只调用一个供应商，失败自动切换下一个。
@@ -303,6 +337,7 @@ func BuildApipoolMode(conf config.Config, pools ProviderPools, baiduWeb *adapter
 	tavilyPool, exaPool := pools.Tavily, pools.Exa
 	doubaoPool, yuanbaoPool := pools.Doubao, pools.Yuanbao
 	tinyfishPool, keenablePool := pools.Tinyfish, pools.Keenable
+	firecrawlPool, youcomPool := pools.Firecrawl, pools.YouCom
 	// 按配置顺序构建供应商（web 兜底始终追加在末尾）
 	var providers []apipool.ApipoolProvider
 	insertMCPHubAt := -1
@@ -355,6 +390,12 @@ func BuildApipoolMode(conf config.Config, pools ProviderPools, baiduWeb *adapter
 			// keyed 端点按 credits 计费；pool 为 nil 走 public 免 Key 档（按 IP 限流）
 			keenable := provider.NewKeenableSearch(keenablePool, conf.Keenable.IsLive(), 0)
 			providers = append(providers, apipool.NewApipoolProvider("keenable", keenable, keenablePool))
+		case "firecrawl":
+			// 零 Key 档默认不自动参与 hybrid，但显式写入 apipool.engines 即视为 opt-in
+			providers = append(providers, apipool.NewApipoolProvider("firecrawl", provider.NewFirecrawlSearch(firecrawlPool, conf.Firecrawl.NumResults, conf.Firecrawl.NewsEnabled(), conf.BlackListHost), firecrawlPool))
+		case "youcom":
+			// 免费 MCP 档同样需显式写入 engines 才启用；无代理时 provider 内快速失败
+			providers = append(providers, apipool.NewApipoolProvider("youcom", newYouComFromConf(youcomPool, conf), youcomPool))
 		case "mcphub":
 			// 先占位，等全部供应商装好后再构建：去重需要知道哪些来源已在 apipool 里。
 			insertMCPHubAt = len(providers)
@@ -405,6 +446,7 @@ func BuildHybridMode(conf config.Config, pools ProviderPools, ads EngineAdapters
 	tavilyPool, exaPool := pools.Tavily, pools.Exa
 	doubaoPool, yuanbaoPool := pools.Doubao, pools.Yuanbao
 	tinyfishPool, keenablePool := pools.Tinyfish, pools.Keenable
+	firecrawlPool, youcomPool := pools.Firecrawl, pools.YouCom
 	var engines []core.SearchInf
 	if conf.APISourceEnabled("anysearch") {
 		// A nil pool uses the anonymous tier, governed by the same source switch.
@@ -459,6 +501,12 @@ func BuildHybridMode(conf config.Config, pools ProviderPools, ads EngineAdapters
 	}
 	if conf.APISourceEnabled("keenable") && (keenablePool != nil || conf.Keenable.PublicTierOptedIn()) {
 		engines = append(engines, provider.NewKeenableSearch(keenablePool, conf.Keenable.IsLive(), 0))
+	}
+	if conf.APISourceEnabled("firecrawl") && (firecrawlPool != nil || conf.Firecrawl.PublicTierOptedIn()) {
+		engines = append(engines, provider.NewFirecrawlSearch(firecrawlPool, conf.Firecrawl.NumResults, conf.Firecrawl.NewsEnabled(), conf.BlackListHost))
+	}
+	if conf.APISourceEnabled("youcom") && (youcomPool != nil || conf.YouCom.PublicTierOptedIn()) {
+		engines = append(engines, newYouComFromConf(youcomPool, conf))
 	}
 	if conf.Bing.Enabled && fallback != nil {
 		engines = append(engines, fallback)
@@ -777,6 +825,13 @@ func newYuanbaoFromConf(pool *provider.KeyPool, conf config.Config) *provider.Yu
 		ExcludeDomains: conf.BlackListHost,
 		MonthlyLimit:   conf.Yuanbao.GetMonthlyLimit(),
 		StatePath:      conf.GetYuanbaoStatePath(),
+	})
+}
+
+func newYouComFromConf(pool *provider.KeyPool, conf config.Config) *provider.YouComSearchImpl {
+	return provider.NewYouComSearch(pool, conf.YouCom.NumResults, conf.BlackListHost, provider.YouComOptions{
+		ProxyResolver: conf.Proxy.UpstreamResolver(),
+		ProxyRequired: conf.YouCom.RequiresProxy(),
 	})
 }
 

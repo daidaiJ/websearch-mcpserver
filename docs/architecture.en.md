@@ -41,7 +41,7 @@ The system has built-in automatic fallback at multiple levels, so no single comp
 | Primary engine | Primary engine failure → auto-fallback to Bing |
 | Hosted MCP | `mcphub` mode: current server fails → cooldown (60s by default) → next server; when the whole rotation fails → `fallback_engines` (default Bing → 360) → smartsearch falls back to Bing |
 | Baidu | Baidu SK failure → fallback to Baidu web search |
-| Mode | Single-provider modes auto-degrade to `engine` when keys are missing |
+| Mode | Single-provider modes that require a key auto-degrade to `engine`; the keyless tiers of AnySearch / Firecrawl / You.com are exempt |
 | LLM summary | Streaming summary failure → non-streaming summary → raw results |
 | Web fetch | go-webfetch failure → Jina Reader; with `mcp_hub.fetch_mode` other than off, fallback/prefer pairs it with hosted MCP fetching |
 | Cache | Cache lookup error → skip cache and search directly |

@@ -195,5 +195,9 @@
   "log.server.shutting_down_server": "shutting down server...",
   "log.mcp.admission_shed": "admission shed tool call: tool={{.tool}}, inflight={{.inflight}}, queued={{.queued}}",
   "log.search.mode.apipool_mcphub_unavailable": "apipool: mcphub fallback unavailable, skipped: {{.err}}",
-  "log.search.mode.apipool_mcphub_source_deduped": "apipool: skipped hosted MCP server already covered by a configured provider: {{.name}}"
+  "log.search.mode.apipool_mcphub_source_deduped": "apipool: skipped hosted MCP server already covered by a configured provider: {{.name}}",
+  "log.search.mode.mode_firecrawl_api_source_disabled": "mode=firecrawl requires firecrawl.enabled",
+  "log.search.mode.mode_firecrawl_no_key_configured_using": "mode=firecrawl: no API key configured, using the keyless tier",
+  "log.search.mode.mode_youcom_api_source_disabled": "mode=youcom requires youcom.enabled",
+  "log.search.mode.mode_youcom_no_key_configured_using": "mode=youcom: no API key configured, using the free MCP tier"
 }

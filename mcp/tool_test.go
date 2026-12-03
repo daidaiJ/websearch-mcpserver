@@ -16,6 +16,7 @@ import (
 	fetchcontent "websearch/pkg/fetch"
 	"websearch/pkg/fetch/jina"
 	"websearch/pkg/fetch/webfetch"
+	"websearch/pkg/i18n"
 	"websearch/pkg/search"
 )
 
@@ -201,6 +202,27 @@ func TestFormatWebFetchResult_SavedToFile(t *testing.T) {
 	}
 }
 
+func TestFormatWebFetchResultFinalURLNotice(t *testing.T) {
+	want := i18n.T("tool.cleanfetch.final_url", "URL", "https://example.com/final")
+	result := &webfetch.Result{
+		Title:        "Redirected",
+		Mode:         "inline",
+		Markdown:     "Body",
+		RequestedURL: "https://example.com/start",
+		SourceURL:    "https://example.com/final",
+	}
+	r := formatWebFetchResult(result)
+	if !strings.Contains(r, want) {
+		t.Fatalf("expected final URL notice %q, got:\n%s", want, r)
+	}
+
+	result.SourceURL = result.RequestedURL
+	r = formatWebFetchResult(result)
+	if strings.Contains(r, i18n.T("tool.cleanfetch.final_url", "URL", result.SourceURL)) {
+		t.Fatalf("same URL must not add a notice:\n%s", r)
+	}
+}
+
 // ── formatJinaResult 测试 ─────────────────────────────────────────────────────
 
 func TestFormatJinaResult(t *testing.T) {
@@ -210,9 +232,22 @@ func TestFormatJinaResult(t *testing.T) {
 		PublishedTime: "2026-01-01",
 		Content:       "Content body",
 	}
-	r := formatJinaResult(result)
+	r := formatJinaResult(result, "")
 	if r == "" {
 		t.Fatal("expected non-empty text")
+	}
+}
+
+func TestFormatJinaResultFinalURLNotice(t *testing.T) {
+	want := i18n.T("tool.cleanfetch.final_url", "URL", "https://example.com/final")
+	result := &jina.FetchResult{Title: "Jina", Content: "Body", URL: "https://example.com/final"}
+	r := formatJinaResult(result, "https://example.com/start")
+	if !strings.Contains(r, want) {
+		t.Fatalf("expected final URL notice %q, got:\n%s", want, r)
+	}
+	r = formatJinaResult(result, result.URL)
+	if strings.Contains(r, want) {
+		t.Fatalf("same URL must not add a notice:\n%s", r)
 	}
 }
 
@@ -374,6 +409,18 @@ func TestEnrichTopN_AntiBotAnnotated(t *testing.T) {
 	out := enrichTopN(context.Background(), in, 1, fetch)
 	if !strings.Contains(out[0].Content, "反爬防护拦截") {
 		t.Fatalf("anti-bot failure should be explicitly annotated, got %q", out[0].Content)
+	}
+}
+
+func TestEnrichTopN_FinalURLNotice(t *testing.T) {
+	in := []search.SearchResult{{Title: "a", Url: "https://a.example/start", Content: "snip"}}
+	fetch := func(_ context.Context, _ string) (pageContent, error) {
+		return pageContent{text: "BODY", sourceURL: "https://a.example/final"}, nil
+	}
+	out := enrichTopN(context.Background(), in, 1, fetch)
+	want := i18n.T("tool.cleanfetch.final_url", "URL", "https://a.example/final")
+	if !strings.HasPrefix(out[0].Content, want) || !strings.Contains(out[0].Content, "BODY") {
+		t.Fatalf("final URL notice missing, got %q", out[0].Content)
 	}
 }
 

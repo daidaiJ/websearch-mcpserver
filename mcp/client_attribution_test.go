@@ -271,7 +271,8 @@ func TestHTTPClientAttribution(t *testing.T) {
 				if explicit == "WorkBuddy" {
 					want = "workbuddy"
 				}
-				got := msg["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"]
+				got := msg["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+				got = strings.TrimPrefix(got, untrustedNotice()+"\n\n")
 				if got != want {
 					t.Fatalf("client = %q, want %q", got, want)
 				}

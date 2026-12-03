@@ -56,7 +56,7 @@
 | 有多家 Key，想省额度自动切换 | `apipool` | 每次只调一家，失败自动换下一家，最后网页引擎兜底 |
 | Key 多、求结果覆盖面 | `hybrid` | 全引擎并发，多引擎共识参与评分 |
 
-> 单供应商模式无 Key 时自动降级为 `engine`，不会报错罢工；`mcphub` 本身不需要 Key。各模式的引擎映射与切换链路见 [search.md](search.md#搜索模式)。
+> 需 Key 的单供应商模式无 Key 时自动降级为 `engine`，不会报错罢工；AnySearch / Firecrawl / You.com 另有零 Key 档；`mcphub` 本身不需要 Key。各模式的引擎映射与切换链路见 [search.md](search.md#搜索模式)。
 
 ## 五个工具怎么配合
 

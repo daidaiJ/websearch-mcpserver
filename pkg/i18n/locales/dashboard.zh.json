@@ -26,6 +26,8 @@
   "dashboard.condition.anysearch": "无 Key 可用匿名档；参与 anysearch/hybrid 或 apipool.engines",
   "dashboard.condition.api_key_hybrid": "需要已配置 Key；参与 hybrid 或 apipool.engines",
   "dashboard.condition.keenable": "有 Key 走 keyed 档；无 Key 需显式 enabled: true 或加入 apipool.engines（public 免 Key 档按 IP 限流，默认不自动参与 hybrid）",
+  "dashboard.condition.firecrawl": "有 Key 走 Bearer 档；无 Key 可用零 Key 档，需显式 enabled: true 或加入 apipool.engines（默认不自动参与 hybrid）",
+  "dashboard.condition.youcom": "有 Key 走 REST；无 Key 走免费 MCP 档并需要可用代理（proxy.api_providers: true），且需显式 enabled: true 或加入 apipool.engines",
   "dashboard.condition.academic": "需要 academic.enabled；无需 Key",
   "dashboard.suffix.proxy_unresolved": "；代理端点当前未解析",
   "dashboard.suffix.academic_intl": "；需要 international 网络与代理解析器；未探测连接",

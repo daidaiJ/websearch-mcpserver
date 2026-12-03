@@ -90,6 +90,8 @@ var (
 	// siteFetchGitHub cleanfetch 站点特判：github.com 仓库/blob 页改走 REST API
 	// （HTML 是 JS 渲染抓不到），与 GitHub 引擎共用 conf.GitHub 的 token 提额。
 	siteFetchGitHub *sitefetch.GitHubFetcher
+	// siteFetchSpecialist 便于测试注入站点特判路由；生产值为 sitefetch.FetchSpecialist。
+	siteFetchSpecialist = sitefetch.FetchSpecialist
 	// providerFetchers 供应商自带 fetch API 的远端抓取链（TinyFish/Keenable 等），
 	// 排在 mcphub 托管 MCP 之后：托管 MCP 会渲染 JS 页面，供应商 fetch API 只做
 	// 纯 HTTP 抓取，先者的正文质量更高；托管 MCP 不可用/被限流时再级联到它们。

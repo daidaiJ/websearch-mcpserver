@@ -30,8 +30,10 @@ const (
 	ModeTavily    = "tavily"
 	ModeExa       = "exa"
 	ModeAnysearch = "anysearch"
-	ModeDoubao    = "doubao"  // 火山引擎豆包联网搜索（Global / Custom，由 doubao.version 选择）
-	ModeYuanbao   = "yuanbao" // 腾讯云元宝搜索（API KEY 方式，免费额度超出后按量后付费）
+	ModeDoubao    = "doubao"    // 火山引擎豆包联网搜索（Global / Custom，由 doubao.version 选择）
+	ModeYuanbao   = "yuanbao"   // 腾讯云元宝搜索（API KEY 方式，免费额度超出后按量后付费）
+	ModeFirecrawl = "firecrawl" // Firecrawl Search（默认按出口 IP 每月 1000 credits 的零 Key 档）
+	ModeYoucom    = "youcom"    // You.com Search（有 Key 走 REST，无 Key 走免费 MCP 档）
 	ModeHybrid    = "hybrid"
 	ModeEngine    = "engine" // 纯引擎模式，无需 API Key
 	ModeMCPHub    = "mcphub" // 零 Key 托管 MCP 级联 hub（parallel → anysearch → exa → firecrawl）
@@ -63,6 +65,8 @@ type Config struct {
 	Yuanbao            YuanbaoConfig       `mapstructure:"yuanbao"`
 	TinyFish           TinyFishConfig      `mapstructure:"tinyfish"`
 	Keenable           KeenableConfig      `mapstructure:"keenable"`
+	Firecrawl          FirecrawlConfig     `mapstructure:"firecrawl"`
+	YouCom             YouComConfig        `mapstructure:"youcom"`
 	GitHub             GitHubConfig        `mapstructure:"github"`
 	SearchHistory      SearchHistoryConfig `mapstructure:"search_history"`
 	LLM                LLMConfig           `mapstructure:"llm"`
@@ -243,6 +247,75 @@ func (c KeenableConfig) IsLive() bool {
 // 仅在配置了 Key（keyed 档）或显式 opt-in 时加入引擎组合。
 func (c KeenableConfig) PublicTierOptedIn() bool {
 	return c.Enabled != nil && *c.Enabled
+}
+
+// FirecrawlConfig Firecrawl Search API。
+// 默认零 Key 档：POST /v2/search 不带 Authorization，按出口 IP 每月 1000 credits
+// （实测 3 条结果约 2 credits，约 500 次/月），无需注册即可使用。
+// 配 API Key 后走 Bearer 鉴权档，额度与计费随账号。零 Key 档默认不自动参与
+// hybrid，需显式 `enabled: true` 或写入 `apipool.engines`。
+type FirecrawlConfig struct {
+	Enabled     *bool    `mapstructure:"enabled"`
+	APIKey      string   `mapstructure:"api_key"` // Firecrawl API Key（fc- 前缀，https://docs.firecrawl.dev）
+	SKList      []string `mapstructure:"sk_list"` // 多 Key 轮转列表（优先级高于 api_key）
+	NumResults  int      `mapstructure:"num_results"`
+	IncludeNews *bool    `mapstructure:"include_news"` // 同时请求 news 源（默认 false，仅 web）
+}
+
+// EffectiveSKList 返回合并后的 Key 列表。
+func (c FirecrawlConfig) EffectiveSKList() []string {
+	if len(c.SKList) > 0 {
+		return c.SKList
+	}
+	if c.APIKey != "" {
+		return []string{c.APIKey}
+	}
+	return nil
+}
+
+// PublicTierOptedIn 零 Key 档是否被显式开启（enabled 显式 true）。
+func (c FirecrawlConfig) PublicTierOptedIn() bool {
+	return c.Enabled != nil && *c.Enabled
+}
+
+// NewsEnabled 是否同时请求 news 源，默认 false。
+func (c FirecrawlConfig) NewsEnabled() bool {
+	return c.IncludeNews != nil && *c.IncludeNews
+}
+
+// YouComConfig You.com Search API。
+// 有 Key 走 REST（https://ydc-index.io/v1/search，X-API-Key）；无 Key 走免费
+// MCP 端点 https://api.you.com/mcp/free（按出口 IP 每天 100 次查询）。
+// 免费档默认不自动参与 hybrid，需显式 `enabled: true` 或写入 `apipool.engines`。
+type YouComConfig struct {
+	Enabled    *bool    `mapstructure:"enabled"`
+	APIKey     string   `mapstructure:"api_key"` // You.com API Key（环境变量 YDC_API_KEY，兼容 YOU_API_KEY）
+	SKList     []string `mapstructure:"sk_list"` // 多 Key 轮转列表（优先级高于 api_key）
+	NumResults int      `mapstructure:"num_results"`
+	// ProxyRequired 无可用代理时快速失败（默认 true）：You.com 端点从国内直连
+	// 通常超时，失败前会白等一轮连接超时；国际出口可显式 false 允许直连。
+	ProxyRequired *bool `mapstructure:"proxy_required"`
+}
+
+// EffectiveSKList 返回合并后的 Key 列表。
+func (c YouComConfig) EffectiveSKList() []string {
+	if len(c.SKList) > 0 {
+		return c.SKList
+	}
+	if c.APIKey != "" {
+		return []string{c.APIKey}
+	}
+	return nil
+}
+
+// PublicTierOptedIn 免费 MCP 档是否被显式开启（enabled 显式 true）。
+func (c YouComConfig) PublicTierOptedIn() bool {
+	return c.Enabled != nil && *c.Enabled
+}
+
+// RequiresProxy 无代理时是否直接报错，默认 true。
+func (c YouComConfig) RequiresProxy() bool {
+	return c.ProxyRequired == nil || *c.ProxyRequired
 }
 
 // GitHubConfig GitHub 搜索/抓取（REST API，零 Key 可用，国内直连可达无需代理）。
@@ -922,7 +995,7 @@ func (c LlamaParseConfig) RemotePDFEnabled() bool {
 type ProxyConfig struct {
 	Enabled  bool   `mapstructure:"enabled"`  // 显式启用代理（默认 false，未设置时自动检测）
 	Endpoint string `mapstructure:"endpoint"` // 代理地址（默认 http://127.0.0.1:7897")
-	// APIProviders 控制 API 供应商上游请求（baidu/tavily/exa/anysearch/doubao/yuanbao/LLM 等）
+	// APIProviders 控制 API 供应商上游请求（baidu/tavily/exa/anysearch/doubao/yuanbao/firecrawl/youcom/LLM 等）
 	// 是否走代理。默认 false = 强制直连：显式置空 transport 的 Proxy，不吃
 	// HTTP(S)_PROXY 等环境变量，避免本机代理环境静默劫持供应商请求。
 	// true 时按 enabled/endpoint/自动检测的同一套解析走代理。
@@ -1522,6 +1595,8 @@ func (c ApipoolConfig) GetWeights() map[string]int {
 		"yuanbao":   0,    // 超出免费额度按量后付费，默认不参与加权起始选择
 		"tinyfish":  1200, // 免费搜索 12000 次/天
 		"keenable":  800,  // public 免 Key 档按 IP 限流，质量待长期观察
+		"firecrawl": 800,  // 零 Key 档每月 1000 credits（按结果计），默认不进 hybrid
+		"youcom":    500,  // 免费 MCP 档每天 100 次查询，默认不进 hybrid
 	}
 	maps.Copy(w, c.Weights)
 	return w
@@ -1632,6 +1707,10 @@ func (c Config) GetMode() string {
 		return ModeDoubao
 	case ModeYuanbao:
 		return ModeYuanbao
+	case ModeFirecrawl:
+		return ModeFirecrawl
+	case ModeYoucom:
+		return ModeYoucom
 	case ModeHybrid, "hybird":
 		return ModeHybrid
 	case ModeEngine:
@@ -1648,7 +1727,7 @@ func (c Config) GetMode() string {
 // NeedsAPIKey 当前模式是否需要 API Key。
 func (c Config) NeedsAPIKey() bool {
 	switch c.GetMode() {
-	case ModeEngine, ModeMCPHub:
+	case ModeEngine, ModeMCPHub, ModeFirecrawl, ModeYoucom:
 		return false
 	default:
 		return true

@@ -195,5 +195,9 @@
   "log.server.shutting_down_server": "shutting down server...",
   "log.mcp.admission_shed": "准入控制拒绝调用: tool={{.tool}}, inflight={{.inflight}}, queued={{.queued}}",
   "log.search.mode.apipool_mcphub_unavailable": "apipool: mcphub 后备源不可用，已跳过: {{.err}}",
-  "log.search.mode.apipool_mcphub_source_deduped": "apipool: 跳过与已启用供应商同源的托管 MCP server: {{.name}}"
+  "log.search.mode.apipool_mcphub_source_deduped": "apipool: 跳过与已启用供应商同源的托管 MCP server: {{.name}}",
+  "log.search.mode.mode_firecrawl_api_source_disabled": "mode=firecrawl 需要 firecrawl.enabled 开启",
+  "log.search.mode.mode_firecrawl_no_key_configured_using": "mode=firecrawl: 未配置 API Key，使用零 Key 档",
+  "log.search.mode.mode_youcom_api_source_disabled": "mode=youcom 需要 youcom.enabled 开启",
+  "log.search.mode.mode_youcom_no_key_configured_using": "mode=youcom: 未配置 API Key，使用免费 MCP 档"
 }

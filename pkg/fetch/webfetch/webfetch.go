@@ -40,6 +40,15 @@ type Result struct {
 	ParsedPages int    // PDF：本次实际解析页数；0 表示解析器未返回页数
 	Persistent  bool   // Local PDF packages outlive temporary reading references.
 
+	// 来源与抓取元数据：SourceURL 为重定向后的最终 URL；RequestedURL 为用户传入
+	// 的原始 URL。二者不同时工具输出会补一行最终地址，避免 agent 把跳转前的
+	// 链接当成正文来源。
+	RequestedURL string
+	SourceURL    string
+	StatusCode   int
+	ContentType  string
+	FetchedAt    time.Time
+
 	// 网页正文元数据与抽取诊断（PDF 路径为零值）
 	Byline               string
 	PublishedTime        time.Time
@@ -277,6 +286,12 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (*Result, error) {
 		PageCount:   res.PageCount,
 		ParseEngine: "pdf-lib",
 
+		RequestedURL: requestedURL(res, rawURL),
+		SourceURL:    sourceURL(res, rawURL),
+		StatusCode:   res.StatusCode,
+		ContentType:  res.ContentType,
+		FetchedAt:    res.FetchedAt,
+
 		Byline:               res.Byline,
 		PreBlocksInput:       res.PreBlocksInput,
 		PreBlocksRestored:    res.PreBlocksRestored,
@@ -288,6 +303,22 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (*Result, error) {
 		out.PublishedTime = *res.PublishedTime
 	}
 	return out, nil
+}
+
+// requestedURL / sourceURL 统一 go-webfetch 的原始 URL 与重定向终点；
+// 上游缺字段时回退到调用方传入的 rawURL。
+func requestedURL(res *webfetch.FetchResult, fallback string) string {
+	if res.URL != "" {
+		return res.URL
+	}
+	return fallback
+}
+
+func sourceURL(res *webfetch.FetchResult, fallback string) string {
+	if res.FinalURL != "" {
+		return res.FinalURL
+	}
+	return requestedURL(res, fallback)
 }
 
 // lowQualityError 把质量门控结果转成带错误码的错误链；Error 仍保留
@@ -403,11 +434,15 @@ func (f *Fetcher) ParseRemotePDFOCRWithPages(ctx context.Context, rawURL string,
 		return nil, err
 	}
 	return &Result{
-		Mode:        "inline",
-		Markdown:    res.Markdown,
-		ParseEngine: res.Engine,
-		ParsedPages: res.Pages,
-		Preamble:    res.Preamble,
+		Mode:         "inline",
+		Markdown:     res.Markdown,
+		ParseEngine:  res.Engine,
+		ParsedPages:  res.Pages,
+		Preamble:     res.Preamble,
+		RequestedURL: rawURL,
+		SourceURL:    rawURL,
+		ContentType:  "application/pdf",
+		FetchedAt:    time.Now(),
 	}, nil
 }
 
@@ -424,7 +459,11 @@ func (f *Fetcher) ParseMinerUPDFWithPages(ctx context.Context, rawURL string, pa
 		return nil, err
 	}
 	return &Result{Mode: "inline", Markdown: md, ParseEngine: "mineru-remote",
-		Preamble: mineruPageNote(pages, maxPages, false, f.mineru.PageLimit())}, nil
+		Preamble:     mineruPageNote(pages, maxPages, false, f.mineru.PageLimit()),
+		RequestedURL: rawURL,
+		SourceURL:    rawURL,
+		ContentType:  "application/pdf",
+		FetchedAt:    time.Now()}, nil
 }
 
 // ParseCroppedPDF uploads a locally selected PDF through MinerU's precise API.
@@ -549,6 +588,12 @@ func (f *Fetcher) FetchPDFWithPages(ctx context.Context, rawURL string, pages []
 		AgentHint:   cleanAgentHint(res.AgentHint),
 		PageCount:   res.PageCount,
 		ParseEngine: "pdf-lib",
+
+		RequestedURL: requestedURL(res, rawURL),
+		SourceURL:    sourceURL(res, rawURL),
+		StatusCode:   res.StatusCode,
+		ContentType:  res.ContentType,
+		FetchedAt:    res.FetchedAt,
 	}
 	out.ParsedPages = parsedPDFPageCount(pages, maxPages, out.PageCount)
 	out.Preamble = pdfPagesPreamble(out, pages, maxPages)
