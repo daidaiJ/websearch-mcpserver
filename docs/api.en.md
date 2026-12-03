@@ -179,7 +179,7 @@ Local `pdf_parser.path` values must be visible to the service process. Docker ca
 
 `pdf_parser` also accepts `wait_seconds` (0-1800, default 300 per new job) and `task_ref` (`standard:<task_id>` / `batch:<batch_id>` / `agent:<task_id>`). Omit `path/pages` when resuming. By default it queries once, returning status for pending jobs and retrieving completed results without resubmission. Timeout retains the last state and known page progress. Polling backs off from 2 to at most 30 seconds. Credentials remain in server configuration.
 
-`cleanfetch` rejects title-only and standard skip-navigation shells. Eligible failures use Jina's content mode; 404/410, security blocks and cancellation do not trigger fallback. Dynamic pages can still fail to yield a body, which is reported explicitly rather than treated as successful content.
+`cleanfetch` rejects title-only and standard skip-navigation shells. Eligible failures use Jina's content mode; 404/410, security blocks and cancellation do not trigger fallback. Dynamic pages can still fail to yield a body, which is reported explicitly rather than treated as successful content. When redirects are followed, a final-URL line is added before the body; `result_ref` records the same value as `source_url`.
 
 All four tools share a unified response contract (full details in [docs/search.en.md](search.en.md#response-behavior--reliability)):
 
@@ -193,7 +193,7 @@ All four tools share a unified response contract (full details in [docs/search.e
 
 `cleanfetch` is always registered. `cleanfetch.enabled=false` disables only URL fetching, not saved-body reads. `result_ref` cannot be mixed with `url`/`urls`; URL mode rejects `offset`/`limit`. Existing URL and batch calls remain compatible.
 
-Pass the returned `result_ref` unchanged as `cleanfetch.result_ref`, starting at `offset=0`. Output fields are `ref`, `content`, `offset`, `next_offset`, `total_chars`, `truncated`, `eof`, and `content_type`, provided as both JSON text content and structured content. Continue with `next_offset` until `eof=true`. `total_chars` and offsets count Unicode code points, not bytes or lines; `truncated` means more body follows. Out-of-range offsets, negative values and `limit>8192` are errors.
+Pass the returned `result_ref` unchanged as `cleanfetch.result_ref`, starting at `offset=0`. Output fields are `ref`, `content`, `offset`, `next_offset`, `total_chars`, `truncated`, `eof`, and `content_type`, plus `source_url` (final URL after redirects), `status_code` (error statuses only), `fetched_at` (RFC3339 UTC), and `parse_engine` (PDF backend) when known; empty optional fields are omitted. The response is provided as both JSON text content and structured content. Continue with `next_offset` until `eof=true`. `total_chars` and offsets count Unicode code points, not bytes or lines; `truncated` means more body follows. Out-of-range offsets, negative values and `limit>8192` are errors.
 
 Every tool text result is prefixed with an untrusted-content security notice, and external page/paper/PDF text is treated as data. Tool registrations carry read-only annotations. `/mcp` rejects cross-origin browser requests; native clients that send no `Origin` are unaffected.
 

@@ -35,10 +35,12 @@
 | `anysearch` | AnySearch API（[获取 Key](https://www.anysearch.com/console/api-keys)）；无 Key 时走匿名档（免鉴权，按出口 IP 限流） | `ANYSEARCH_API_KEY`（可选） |
 | `doubao` | 豆包联网搜索 Global / Custom（[获取 Key](https://console.volcengine.com/search-infinity/api-key)） | `DOUBAO_SEARCH_API_KEY` |
 | `yuanbao` | 腾讯云元宝搜索（API KEY 方式；[文档](https://cloud.tencent.com/document/product/1806/130615)） | `TENCENTCLOUD_WSA_APIKEY` |
-| `hybrid` | 全引擎混合（Anysearch + 百度智能搜索 + 百度网页搜索 + 360 + 搜狗 + Mojeek + Wikipedia + Google News + GitHub(启用时) + Tavily + Exa + 豆包(有 Key 时) + 元宝(有 Key 时) + TinyFish(有 Key 时) + Keenable(有 Key 或显式开启时) + Bing + DuckDuckGo + Google） | 各 Key 可选 |
+| `firecrawl` | Firecrawl Search（[文档](https://docs.firecrawl.dev)）；无 Key 走零 Key 档（按出口 IP 每月 1000 credits） | `FIRECRAWL_API_KEY`（可选） |
+| `youcom` | You.com Search（[文档](https://you.com/docs)）；无 Key 走免费 MCP 档（按出口 IP 每天 100 次），国内直连通常需要代理 | `YDC_API_KEY`（可选） |
+| `hybrid` | 全引擎混合（Anysearch + 百度智能搜索 + 百度网页搜索 + 360 + 搜狗 + Mojeek + Wikipedia + Google News + GitHub(启用时) + Tavily + Exa + 豆包(有 Key 时) + 元宝(有 Key 时) + TinyFish(有 Key 时) + Keenable(有 Key 或显式开启时) + Firecrawl(有 Key 或显式开启时) + You.com(有 Key 或显式开启时) + Bing + DuckDuckGo + Google） | 各 Key 可选 |
 | `mcphub` | 零 Key 托管 MCP 级联：parallel → anysearch → exa → firecrawl，失败冷却后切下一个；单 server 可选 Key | **无需**（可选 Key） |
 
-> 所有模式主引擎失败均自动回退。无 Key 时自动降级为 `engine`。`baidu`/`tavily`/`exa`/`anysearch`/`doubao`/`yuanbao` 均支持 `sk_list` 多 Key 轮询（同供应商重复 Key 自动去重），`sk_list` 为空时自动用 `api_key` 作为单元素列表。
+> 所有模式主引擎失败均自动回退。需 Key 的单供应商模式无 Key 时自动降级为 `engine`；AnySearch / Firecrawl / You.com 另有零 Key 档，不适用该降级。You.com 依赖代理时需开启 `proxy.api_providers: true`，否则按无代理快速失败。`baidu`/`tavily`/`exa`/`anysearch`/`doubao`/`yuanbao`/`firecrawl`/`youcom` 均支持 `sk_list` 多 Key 轮询（同供应商重复 Key 自动去重），`sk_list` 为空时自动用 `api_key` 作为单元素列表。
 >
 > **推荐选型**：**零 Key 场景用 `mcphub`**（托管 MCP 级联，失败冷却 + 本地引擎/Bing 降级）；**有 API Key 场景用 `apipool`**（多供应商 Key 池轮转，失败自动切换，网页引擎兜底）。`engine` 适合只依赖本地网页引擎、不需要 MCP 的场景。
 
@@ -53,8 +55,10 @@
 | `anysearch` | AnySearch；有 Key 走 Key 池轮询，无 Key 走匿名档（免鉴权，按出口 IP 限流） |
 | `doubao` | 豆包联网搜索 Global/Custom（`doubao.version`）；无 Key 时回退 Bing |
 | `yuanbao` | 腾讯云元宝搜索（API KEY 方式）；本地月上限达到后按不可用处理并回退 Bing |
-| `apipool` | 按配置顺序轮转 anysearch / baidu / tavily / exa（`doubao`/`yuanbao`/`tinyfish`/`keenable` 需显式写入 `apipool.engines`），网页引擎始终兜底 |
-| `hybrid` | Anysearch + 百度智能搜索 + 百度网页搜索 + 360 + 搜狗 + Mojeek + Wikipedia + Google News + GitHub(启用时) + Tavily + Exa + 豆包(有 Key 时) + 元宝(有 Key 时) + TinyFish(有 Key 时) + Keenable(有 Key 或显式开启时) + Bing + Google + DuckDuckGo，并发 |
+| `firecrawl` | Firecrawl Search；无 Key 走零 Key 档，有 Key 走 Bearer 档；不可用时回退 Bing |
+| `youcom` | You.com Search；无 Key 走免费 MCP 档，有 Key 走 REST；无可用代理时快速失败并回退 Bing |
+| `apipool` | 按配置顺序轮转 anysearch / baidu / tavily / exa（`doubao`/`yuanbao`/`tinyfish`/`keenable`/`firecrawl`/`youcom` 需显式写入 `apipool.engines`），网页引擎始终兜底 |
+| `hybrid` | Anysearch + 百度智能搜索 + 百度网页搜索 + 360 + 搜狗 + Mojeek + Wikipedia + Google News + GitHub(启用时) + Tavily + Exa + 豆包(有 Key 时) + 元宝(有 Key 时) + TinyFish(有 Key 时) + Keenable(有 Key 或显式开启时) + Firecrawl(有 Key 或显式开启时) + You.com(有 Key 或显式开启时) + Bing + Google + DuckDuckGo，并发 |
 | `mcphub` | 按 `mcp_hub.servers` 顺序级联托管 MCP（默认 parallel → anysearch → exa → firecrawl），一次请求命中一个；失败冷却后切换，全部失败回退 Bing |
 
 ---
@@ -74,6 +78,8 @@
 | `anysearch` | AnySearch API（内置本地黑名单过滤） | ❌ | 否 |
 | `doubao` | 豆包联网搜索 Global/Custom API（内置本地黑名单过滤；Custom 回传 score） | ✅ | 否 |
 | `yuanbao` | 腾讯云元宝搜索 API KEY 方式（内置本地黑名单过滤；回传 0~1 相关性分数） | ✅ | 否 |
+| `firecrawl` | Firecrawl Search API（零 Key 档或 Bearer 档；新闻源可选） | ❌ | 否（零 Key 档国内直连可用） |
+| `youcom` | You.com Search API（有 Key 走 REST，无 Key 走免费 MCP；回传 page_age 结构化日期） | ❌ | 是（免费档默认要求代理） |
 | `baidu_api` | 百度千帆搜索（`enable_ai_search` 控制端点） | ❌ | 否 |
 | `so360` | 360 搜索（HTML，中文第二索引；默认关闭，`so360.enabled` 开启） | ❌ | 否 |
 | `sogou` | 搜狗搜索（HTML，中文第三索引；默认关闭，`sogou.enabled` 开启；antispider 拦截作为该引擎失败透传） | ❌ | 否 |
@@ -251,7 +257,7 @@ apipool:
 - **`priority`**：始终从列表第一个供应商开始，用完所有 SK → 切换下一个供应商 → 网页引擎兜底
 - **`weighted`**：按权重加权随机选起始供应商，突发请求天然分散到多家供应商。供应商有效权重 = **配置权重 × 当前可用 SK 数**（SK 失效冷却后权重自动下降，自愈）；权重表未收录的供应商按 1 计；显式 `0` 表示不参与加权起始选择（仍保留在失败切换链路）；全部权重为 0 时退化为 round-robin。网页引擎兜底无 Key 池，固定权重 1
 
-**权重默认值**（可被 `apipool.weights` 覆盖）：`anysearch=30000`、`baidu=1500`、`tavily=1200`、`exa=1200`、`doubao=500`（对齐免费档每月积分）、`tinyfish=1200`（免费搜索 12000 次/天）、`keenable=800`（public 免 Key 档按 IP 限流）
+**权重默认值**（可被 `apipool.weights` 覆盖）：`anysearch=30000`、`baidu=1500`、`tavily=1200`、`exa=1200`、`doubao=500`（对齐免费档每月积分）、`tinyfish=1200`（免费搜索 12000 次/天）、`keenable=800`（public 免 Key 档按 IP 限流）、`firecrawl=800`（零 Key 档每月 1000 credits）、`youcom=500`（免费档每天 100 次）
 
 **工作流程**：选供应商 → `pool.Next()` 取 key → 调 API → 成功返回 / 失败标记 key 冷却 30 分钟 → 同供应商下一个 SK 重试 → 全部耗尽切下一个供应商 → 全部失败用网页引擎兜底
 
@@ -336,7 +342,7 @@ mcp_hub:
 | `depth` | string | ❌ | 检索深度预设：`fast`（不抓正文）/ `balanced`（默认，沿用 `fetch_top_n`）/ `deep`（默认抓前 3 条正文并启用 24000 字符预算）；显式 `fetch_top_n` / `max_chars` 优先。仅作用于 web 来源正文 |
 | `sources` | string[] | ❌ | 来源类型：`web`（默认）/ `academic`；可同时指定，`academic` 需 `academic.enabled=true` |
 | `max_chars` | int | ❌ | 本次调用的网页正文总字符预算，所有 web 结果共享；不传或 `0` 表示不额外裁剪。超出时按结果顺序分配：排名靠前的结果优先保留正文，每条至少保留 200 字符（预算极小时从首条开始分配），尾部截断并提示用 `cleanfetch` 读取全文。仅作用于 web 来源 |
-| `fetch_top_n` | int | ❌ | 正文抓取模式：不传时与旧版一致，只返回引擎/供应商自带内容（服务端 `smartsearch.fetch_top_n` 可改默认，默认 `0` 不抓）；传 `0` 表示只要标题摘要和 URL；传 `1-5` 表示为前 N 条获取页面原文——支持原文传参的 API 引擎（Tavily/Exa/豆包）直接走快速路径，网页引擎内部抓取（无需 `cleanfetch.enabled`，webfetch 惰性初始化）；已有足量正文的条目自动跳过；抓取被反爬防护（JS 挑战/WAF）拦截时在该条结果上显式标注 |
+| `fetch_top_n` | int | ❌ | 正文抓取模式：不传时与旧版一致，只返回引擎/供应商自带内容（服务端 `smartsearch.fetch_top_n` 可改默认，默认 `0` 不抓）；传 `0` 表示只要标题摘要和 URL；传 `1-5` 表示为前 N 条获取页面原文——支持原文传参的 API 引擎（Tavily/Exa/豆包）直接走快速路径，网页引擎内部抓取（无需 `cleanfetch.enabled`，webfetch 惰性初始化）；已有足量正文的条目自动跳过；抓取被反爬防护（JS 挑战/WAF）拦截时在该条结果上显式标注；跟随重定向时正文前补一行最终地址 |
 | `include_domains` | string[] | ❌ | 只保留这些域名（含子域）的 web 结果，最多 20 条；`example.com`、`www.example.com`、`*.example.com` 与完整 URL 都按 host 归一化。为空表示不设白名单；与 `exclude_domains` 冲突时排除优先。过滤在正文抓取与结果截断前执行 |
 | `exclude_domains` | string[] | ❌ | 排除这些域名（含子域）的 web 结果，最多 20 条；写法同 `include_domains`。优先级高于白名单，被排除的结果不参与 `fetch_top_n` 抓取。仅作用于 web 来源 |
 
@@ -443,7 +449,7 @@ StackExchange / Wikipedia / arXiv 同样走站点特判：StackExchange 问题�
 
 #### cleanfetch 引用读取
 
-始终注册，只接受本服务返回的 `result_ref`。调用 `cleanfetch(result_ref, offset=0, limit=4096)`，按 `next_offset` 续读到 `eof=true`；单次最多 8192 Unicode 字符，正文在 `content`。响应同时给出 `total_chars`、`truncated` 与 `content_type`，便于判断还需读多少。响应只返回一份 JSON 文本，不再把同一份正文重复放进 `structuredContent`。无需 Docker 或宿主文件权限，不重新请求来源；沿用 `/mcp` 鉴权。引用跨 MCP 会话有效，重启、过期/清理或检测到文件身份/大小/修改时间变化后失效。完整契约见 [API 文档](api.md#长结果读取)。
+始终注册，只接受本服务返回的 `result_ref`。调用 `cleanfetch(result_ref, offset=0, limit=4096)`，按 `next_offset` 续读到 `eof=true`；单次最多 8192 Unicode 字符，正文在 `content`。响应同时给出 `total_chars`、`truncated`、`content_type`，以及来源元数据 `source_url`（最终地址）、`status_code`（仅异常）、`fetched_at`、`parse_engine`（PDF），便于判断还需读多少、正文来自哪里。响应只返回一份 JSON 文本，不再把同一份正文重复放进 `structuredContent`。无需 Docker 或宿主文件权限，不重新请求来源；沿用 `/mcp` 鉴权。引用跨 MCP 会话有效，重启、过期/清理或检测到文件身份/大小/修改时间变化后失效。完整契约见 [API 文档](api.md#长结果读取)。
 
 ### `file_search` — 本地文件快速检索
 

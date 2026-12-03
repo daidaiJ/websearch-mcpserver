@@ -77,7 +77,7 @@ log_level: info             # debug / info / warn / error
 language: auto              # auto / zh / en; auto follows the system language (Windows user
                             # default locale, POSIX LC_ALL/LC_MESSAGES/LANG on Unix) and falls back
                             # to en when neither Chinese nor English matches; env WEBCRAWLER_LANGUAGE
-mode: engine                # baidu / apipool / tavily / exa / anysearch / doubao / yuanbao / hybrid / engine / mcphub
+mode: engine                # baidu / apipool / tavily / exa / anysearch / doubao / yuanbao / firecrawl / youcom / hybrid / engine / mcphub
 network: china              # Academic adapter region; not web-source selection or Doubao site scope
 
 # Global rate limit (applies to all search engines)
@@ -200,6 +200,32 @@ keenable:
   sk_list: []               # multi-key rotation list (takes precedence over api_key)
   live: false               # force live crawl on fetch (true can fetch unindexed URLs)
 
+# Firecrawl Search API (mode=firecrawl/apipool/hybrid; the keyless tier is directly reachable from mainland networks)
+# Keyless: POST /v2/search without auth, 1,000 credits per egress IP per month (about 500 searches);
+# with a key it uses Bearer auth. The keyless tier does not auto-join hybrid — set enabled: true
+# or list it in apipool.engines. Result limit is capped at 20, default 5.
+firecrawl:
+  enabled: false            # API source switch; the keyless tier needs explicit true to join hybrid
+  api_key: ""               # env: FIRECRAWL_API_KEY (fc- prefix)
+  sk_list: []               # multi-key rotation list (takes precedence over api_key)
+  num_results: 5            # results per search (default 5, max 20)
+  include_news: false       # also request the news source (web only by default)
+
+# You.com Search API (mode=youcom/apipool/hybrid)
+# With a key it uses REST (X-API-Key); without a key it uses the free MCP endpoint
+# (https://api.you.com/mcp/free, 100 queries per egress IP per day). Direct access from
+# mainland networks usually times out; proxy_required defaults to true and fails fast when
+# no proxy resolves. Set false on international egress to allow direct access.
+# When relying on a proxy, also set proxy.api_providers: true (it defaults to false, forcing
+# API providers to connect directly).
+# The free tier does not auto-join hybrid — set enabled: true or list it in apipool.engines.
+youcom:
+  enabled: false            # API source switch; the free MCP tier needs explicit true to join hybrid
+  api_key: ""               # env: YDC_API_KEY (YOU_API_KEY also accepted)
+  sk_list: []               # multi-key rotation list (takes precedence over api_key)
+  num_results: 10           # results per search (default 10, max 50)
+  proxy_required: true      # fail fast without a usable proxy; set false for direct international access
+
 # Bing engine (fallback + engine mode primary, no key needed)
 bing:
   enabled: true             # Master switch
@@ -291,7 +317,7 @@ proxy:
   enabled: false          # Empty → auto-detect; true → use endpoint; false → disable
   endpoint: "http://127.0.0.1:7897"  # Only effective when enabled: true
   # Whether upstream API-provider requests (Baidu Qianfan / Tavily / Exa / AnySearch /
-  # Doubao / LLM) go through the proxy. Default false = forced direct connection:
+  # Doubao / Yuanbao / Firecrawl / You.com / LLM) go through the proxy. Default false = forced direct connection:
   # HTTP_PROXY/HTTPS_PROXY env vars can never silently hijack provider requests.
   # When true, the same enabled/endpoint/auto-detect resolution as engines applies.
   api_providers: false
@@ -539,7 +565,7 @@ log:
 
 ## Search Sources and Mode Routing
 
-`baidu.enabled`, `tavily.enabled`, `exa.enabled`, `anysearch.enabled`, `doubao.enabled`, `yuanbao.enabled`, `tinyfish.enabled`, and `keenable.enabled` independently control the API sources. Omitted switches mean `true`, preserving existing configurations. Disabling a source removes it from routing without deleting `api_key`, `sk_list`, or secret-overlay keys. AnySearch uses the same switch for keyed and anonymous access; Keenable falls back to its keyless public tier but does not join hybrid by default — set `enabled: true` or list it in `apipool.engines`; TinyFish has no anonymous tier and stays out when keyless. `baidu.web_enabled` independently controls the Baidu web source. Yuanbao's `yuanbao.monthly_limit` is enforced locally before each request; once the cap is reached the source is treated as unavailable and other sources take over.
+`baidu.enabled`, `tavily.enabled`, `exa.enabled`, `anysearch.enabled`, `doubao.enabled`, `yuanbao.enabled`, `tinyfish.enabled`, `keenable.enabled`, `firecrawl.enabled`, and `youcom.enabled` independently control the API sources. Omitted switches mean `true`, preserving existing configurations. Disabling a source removes it from routing without deleting `api_key`, `sk_list`, or secret-overlay keys. AnySearch uses the same switch for keyed and anonymous access; Keenable falls back to its keyless public tier but does not join hybrid by default — set `enabled: true` or list it in `apipool.engines`. Firecrawl's keyless tier and You.com's free MCP tier follow the same opt-in rule; You.com fails fast according to `youcom.proxy_required` when no proxy is available. TinyFish has no anonymous tier and stays out when keyless. `baidu.web_enabled` independently controls the Baidu web source. Yuanbao's `yuanbao.monthly_limit` is enforced locally before each request; once the cap is reached the source is treated as unavailable and other sources take over.
 
 Source switches permit or deny a source; `mode` selects among permitted sources:
 
@@ -548,6 +574,8 @@ Source switches permit or deny a source; `mode` selects among permitted sources:
 | `engine` | Enabled web sources only; enabling an API does not add it to this mode |
 | `baidu` | Enabled, keyed Qianfan API, optionally falling back to independently enabled Baidu web; enabled Bing if no primary source is usable |
 | `tavily` / `exa` / `doubao` / `yuanbao` | The enabled, keyed API; enabled Bing when that source is unavailable |
+| `firecrawl` | Firecrawl Search; keyless tier without a key, Bearer tier with one; enabled Bing when unavailable |
+| `youcom` | You.com Search; free MCP tier without a key, REST with one; fails fast without a proxy; enabled Bing when unavailable |
 | `anysearch` | Enabled AnySearch with key rotation or the anonymous tier; disabled AnySearch can only fall back to enabled Bing |
 | `apipool` | Filter disabled/unusable APIs from `apipool.engines`, then rotate and fail over; enabled web engines serve as the final fallback; enabled Bing can be used if the pool is empty |
 | `hybrid` | Combine enabled, usable APIs and web sources concurrently; disabled sources, including anonymous AnySearch, are excluded |
@@ -637,6 +665,8 @@ dashboard:
 | `DOUBAO_SEARCH_API_KEY` | `doubao.api_key` | Doubao Search API Key ([console](https://console.volcengine.com/search-infinity/api-key)) |
 | `ASK_ECHO_SEARCH_INFINITY_API_KEY` | `doubao.api_key` | Official Volcengine MCP-compatible variable name |
 | `TENCENTCLOUD_WSA_APIKEY` | `yuanbao.api_key` | Tencent Yuanbao Search service API KEY ([console](https://console.cloud.tencent.com/wsapi/index)) |
+| `FIRECRAWL_API_KEY` | `firecrawl.api_key` | Firecrawl API Key ([console](https://www.firecrawl.dev/app/api-keys)); keyless tier when omitted |
+| `YDC_API_KEY` / `YOU_API_KEY` | `youcom.api_key` | You.com API Key ([console](https://you.com/platform)); free MCP tier when omitted |
 | `LLM_BASE_URL` | `llm.base_url` | |
 | `LLM_API_KEY` | `llm.api_key` | |
 | `LLM_SUMMARY_PROGRESS_INTERVAL` | `llm.summary_progress_interval` | |
@@ -653,7 +683,7 @@ dashboard:
 |-------|---------|-------|
 | `port` | 8338 | stop/kill/status also use this port when no config |
 | `mode` | engine | Selects permitted sources; only enabled fallbacks can be used, while keyless AnySearch can use its anonymous tier |
-| `baidu.enabled` / `tavily.enabled` / `exa.enabled` / `anysearch.enabled` / `doubao.enabled` / `yuanbao.enabled` / `tinyfish.enabled` / `keenable.enabled` | true (omitted) | Independent API source switches; false keeps keys and applies to every mode, including anonymous AnySearch |
+| `baidu.enabled` / `tavily.enabled` / `exa.enabled` / `anysearch.enabled` / `doubao.enabled` / `yuanbao.enabled` / `tinyfish.enabled` / `keenable.enabled` / `firecrawl.enabled` / `youcom.enabled` | true (omitted) | Independent API source switches; false keeps keys and applies to every mode, including anonymous AnySearch; Firecrawl/You.com keyless tiers do not auto-join hybrid |
 | `dashboard.write_allowed_networks` | [] | Independent source allowlist for runtime and authenticated operations. Loopback-only by default. An invalid entry makes the entire list fall back to loopback. |
 | `mcp_resources` | true | MCP Resource observability toggle: `search://capabilities` and `search://health`, read-only, secret-free, no tool slot |
 | `mcp_stateless` | false | Stateless MCP HTTP mode: each POST handled independently, no session handshake, easier horizontal scaling; GET SSE returns 405 |
@@ -668,8 +698,8 @@ dashboard:
 | `memory.mode` | off | `off` keeps Go defaults / `balanced` GOGC=75, reclaim after 60s idle / `aggressive` GOGC=40, reclaim after 10s idle (recommended for 2C2G) |
 | `memory.limit_mb` | 0 | >0 sets a Go soft memory limit; 0 = unset |
 | `apipool.strategy` | round-robin | `round-robin` rotates provider across requests / `priority` fixed order / `weighted` weighted-random |
-| `apipool.engines` | [anysearch, baidu, tavily, exa] | Provider priority order, web-engine fallback always last; `doubao`/`yuanbao`/`tinyfish`/`keenable` are not in the default list — add them explicitly when you have a key (keenable may also run keyless) |
-| `apipool.weights` | anysearch=30000, baidu=1500, tavily=1200, exa=1200, doubao=500, yuanbao=0, tinyfish=1200, keenable=800 | weighted per-key weights, accumulated by available key count; doubao 500 matches the free-tier monthly credits; yuanbao defaults to 0 (pay-as-you-go source stays out of weighted starts unless configured); tinyfish 1200 matches its 12,000 searches/day free tier and keenable 800 its keyless public tier |
+| `apipool.engines` | [anysearch, baidu, tavily, exa] | Provider priority order, web-engine fallback always last; `doubao`/`yuanbao`/`tinyfish`/`keenable`/`firecrawl`/`youcom` are not in the default list — add them explicitly when you have a key (keenable/firecrawl/youcom may also run keyless) |
+| `apipool.weights` | anysearch=30000, baidu=1500, tavily=1200, exa=1200, doubao=500, yuanbao=0, tinyfish=1200, keenable=800, firecrawl=800, youcom=500 | weighted per-key weights, accumulated by available key count; doubao 500 matches the free-tier monthly credits; yuanbao defaults to 0 (pay-as-you-go source stays out of weighted starts unless configured); tinyfish 1200 matches its 12,000 searches/day free tier, keenable 800 its keyless public tier, firecrawl 800 its 1,000 monthly credits, and youcom 500 its 100 daily free queries |
 | `apipool.mcphub_fallback` | false | Use the mcp_hub hosted-MCP cascade as a backup provider, appended after configured providers and before baidu_web |
 | `apipool.mcphub_dedupe` | true | Skip hosted servers already covered by an apipool provider (anysearch/exa) so the same egress IP is not double-counted |
 | `doubao.version` | global | Global / Custom; concurrent both goes through hybrid, not inside the adapter |
@@ -684,6 +714,12 @@ dashboard:
 | `tinyfish.enabled` | true (omitted) | TinyFish source switch; keyless TinyFish never participates (keyed tier only) |
 | `keenable.enabled` | true (omitted) | Keenable source switch; keyless use of the public tier still needs an explicit `true` to join hybrid |
 | `keenable.live` | false | Force a live crawl on fetch (true can fetch unindexed URLs instead of the index copy) |
+| `firecrawl.enabled` | true (omitted) | Firecrawl source switch; the keyless tier needs explicit `true` to join hybrid |
+| `firecrawl.num_results` | 5 | Results per search (max 20); the keyless quota is billed per result, so the default is conservative |
+| `firecrawl.include_news` | false | Also request the news source; web only by default |
+| `youcom.enabled` | true (omitted) | You.com source switch; the free MCP tier needs explicit `true` to join hybrid |
+| `youcom.num_results` | 10 | Results per search (max 50) |
+| `youcom.proxy_required` | true | Fail fast without a usable proxy; set false for direct international access |
 | `tavily.include_raw_content` | true | Tavily requests raw page content (raw_content, fast path); explicit false falls back to excerpts |
 | `exa.include_text` | true | Exa requests page body text (contents.text) |
 | `exa.text_max_characters` | 3000 | Max characters of Exa body text |
@@ -705,7 +741,7 @@ dashboard:
 | `academic.disable_doaj` | false | DOAJ open-access journals, reachable from China |
 | `proxy.enabled` | unset | Auto-detects system proxy when not set; explicit false disables; explicit true uses endpoint |
 | `proxy.endpoint` | `http://127.0.0.1:7897` | Only effective when `enabled: true` |
-| `proxy.api_providers` | false | Whether upstream API-provider requests (Qianfan/Tavily/Exa/AnySearch/Doubao/Yuanbao/LLM) use the proxy; false forces direct connections immune to proxy env vars |
+| `proxy.api_providers` | false | Whether upstream API-provider requests (Qianfan/Tavily/Exa/AnySearch/Doubao/Yuanbao/Firecrawl/You.com/LLM) use the proxy; false forces direct connections immune to proxy env vars |
 | `cleanfetch.enabled` | false | Only gates URL fetching; cleanfetch is always registered, result_ref reads and `fetch_top_n` are not gated |
 | `cleanfetch.file_ttl_hours` | 24 | |
 | `cleanfetch.max_inline_lines` | 100 | |

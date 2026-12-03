@@ -56,7 +56,7 @@ Client registration JSON, Docker, systemd/launchd daemons and other deployment o
 | Several keys, want quota-saving failover | `apipool` | One provider per request, auto-switch on failure, web-engine fallback |
 | Many keys, want maximum coverage | `hybrid` | All engines concurrent; multi-engine consensus feeds the scoring |
 
-> Single-provider modes auto-degrade to `engine` instead of erroring out; `mcphub` itself needs no keys. Engine mapping and fallback chains per mode: [search.en.md](search.en.md#search-modes).
+> Single-provider modes that require a key auto-degrade to `engine` instead of erroring out; AnySearch / Firecrawl / You.com also offer keyless tiers; `mcphub` itself needs no keys. Engine mapping and fallback chains per mode: [search.en.md](search.en.md#search-modes).
 
 ## How the four tools fit together
 

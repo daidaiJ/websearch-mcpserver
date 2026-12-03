@@ -2,6 +2,18 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## Unreleased
+
+### 新增
+
+- **Firecrawl Search（零 Key 可用）**：新增 `firecrawl` 搜索模式与供应商适配器，走 Firecrawl v2 Search API，支持 `web` / `news` 来源、时间范围与多 Key 池。未配置 Key 时走零 Key 档（匿名额度按出口 IP 计），配 `FIRECRAWL_API_KEY` 后走 Bearer 鉴权；HTTP 402 按配额耗尽处理并自动换 Key。国内可直连。
+- **You.com Search（免费 MCP 档 / REST Key 档）**：新增 `youcom` 搜索模式。有 `YDC_API_KEY`（兼容 `YOU_API_KEY`）时走 `ydc-index.io` REST，返回 highlights 与 `page_age`；无 Key 时走 `api.you.com/mcp/free` 的 `you-search` 工具。国内直连通常不可达，`youcom.proxy_required`（默认 true）会在无可用代理时快速失败，避免拖慢每次搜索；国际出口可设 false 直连。
+- **抓取来源元数据**：`cleanfetch` / `fetch_top_n` 的 `result_ref` 新增 `source_url`（重定向后的最终地址）、`status_code`（仅异常状态码）、`fetched_at`（RFC3339 UTC）与 `parse_engine`（PDF 解析后端）；正文头部在最终地址与请求地址不同时补一行提示。可选字段为空时省略，控制 token 开销。
+
+### 变更
+
+- `firecrawl` / `youcom` 接入 `apipool` 与 `hybrid`，权重分别为 800 / 500；两者的零 Key 档默认不自动加入 `hybrid`，需显式 `enabled: true` 或写入 `apipool.engines`，防止国内访问困难的上游拖慢默认搜索。
+
 ## v3.11.0 — 2026-11-27（React 控制中心、搜索预算与混合检索校准）
 
 > 致谢：控制中心后端与 React 控制台来自 [@MattLYT](https://github.com/MattLYT) 的 PR [#35](https://github.com/daidaiJ/websearch-mcpserver/pull/35) 与 [#36](https://github.com/daidaiJ/websearch-mcpserver/pull/36)；混合检索并行、全失败判定与学术缓存修复来自 PR [#37](https://github.com/daidaiJ/websearch-mcpserver/pull/37)。合并提交保留原作者署名；维护侧补充外挂 UI、`no_ui` 构建、额度热路径优化、学术部分缓存语义、安全边界与文档。

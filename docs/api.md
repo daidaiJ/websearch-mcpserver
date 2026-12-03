@@ -179,7 +179,7 @@ MCP 客户端通过此端点完成协议握手、工具列表获取和工具调�
 
 `pdf_parser` 还接受 `wait_seconds`（0-1800，每任务新解析默认 300 秒）和 `task_ref`（`standard:<task_id>` / `batch:<batch_id>` / `agent:<task_id>`）。续查必须省略 `path/pages`，默认只查询一次；仍处理中返回状态与引用，完成后下载原任务结果，不提交新任务。超时保留最后状态与页进度；轮询间隔从 2 秒退避到最多 30 秒。Token 仍由服务端配置提供，参数不接收凭据。
 
-`cleanfetch` 拒绝仅标题/标准 skip 导航的空壳；允许回退时使用 Jina 正文模式，404/410、安全拦截和取消不回退。动态页面仍可能无法恢复正文，此时返回明确失败，不表示浏览器不可访问。
+`cleanfetch` 拒绝仅标题/标准 skip 导航的空壳；允许回退时使用 Jina 正文模式，404/410、安全拦截和取消不回退。动态页面仍可能无法恢复正文，此时返回明确失败，不表示浏览器不可访问。跟随重定向时，正文前会补一行最终地址；`result_ref` 同时记录 `source_url`。
 
 四个工具共用统一响应契约（完整说明见 [docs/search.md](search.md#响应行为与可靠性)）：
 
@@ -193,7 +193,7 @@ MCP 客户端通过此端点完成协议握手、工具列表获取和工具调�
 
 `cleanfetch` 始终注册；`cleanfetch.enabled=false` 只关闭 URL 抓取，引用读取仍可用。`result_ref` 与 `url`/`urls` 互斥；URL 模式拒绝 `offset`/`limit`，原 URL/批量调用保持兼容。
 
-将返回的 `result_ref` 原样作为 `cleanfetch.result_ref`，从 `offset=0` 开始。输出为 `ref`、`content`、`offset`、`next_offset`、`total_chars`、`truncated`、`eof`、`content_type`，同时提供 JSON text content 与 structured content。继续使用 `next_offset`，直到 `eof=true`；`total_chars` 与偏移均按 Unicode 码点计，不是字节或行号；`truncated` 表示后续仍有正文。越界偏移、负数和 `limit>8192` 报错。
+将返回的 `result_ref` 原样作为 `cleanfetch.result_ref`，从 `offset=0` 开始。输出为 `ref`、`content`、`offset`、`next_offset`、`total_chars`、`truncated`、`eof`、`content_type`，并在已知时附带 `source_url`（重定向后的最终地址）、`status_code`（仅异常状态码）、`fetched_at`（RFC3339 UTC）与 `parse_engine`（PDF 解析后端）；可选字段为空时省略，同时提供 JSON text content 与 structured content。继续使用 `next_offset`，直到 `eof=true`；`total_chars` 与偏移均按 Unicode 码点计，不是字节或行号；`truncated` 表示后续仍有正文。越界偏移、负数和 `limit>8192` 报错。
 
 所有工具文本输出前会加一行不可信内容安全提示，外部网页/论文/PDF 文本按数据处理；工具注册带只读 annotations。`/mcp` 拒绝浏览器跨站 `Origin` 请求，原生客户端不带 `Origin` 时行为不变。
 
