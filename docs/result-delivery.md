@@ -9,7 +9,7 @@
 ## 交付要求
 
 1. 超限搜索保留各候选标题、URL、来源、短摘录、统计、溯源头和失败清单；原渲染正文完整保存。短摘录最多 160 Unicode 字符加省略标记。
-2. 所有已保存的正文返回 `result_ref` 与明确的 MCP 读取提示，旧文件路径保留兼容。调用 `cleanfetch(result_ref, offset, limit, project?)` 返回 `content`、`next_offset`、`eof`，JSON text 与 structured content 等价。
+2. 所有已保存的正文返回 `result_ref` 与明确的 MCP 读取提示，旧文件路径保留兼容。调用 `cleanfetch(result_ref, offset, limit, project?)` 返回 `content`、`offset`、`next_offset`、`total_chars`、`truncated`、`eof`、`content_type`，JSON text 与 structured content 等价。`total_chars` 按 Unicode 码点统计，`truncated` 表示 `next_offset` 之后仍有正文。
 3. 偏移为从 0 开始的 Unicode 码点；默认/0 页长 4096，最大 8192。分页不丢字、不重复；精确 EOF 返回空正文。负数、越界偏移和超大页长报错。
 4. 引用是随机、进程内的能力凭据，仅对应服务生成的文件；不接受任意路径、URL 或未知引用。沿用端点认证，`project` 仅统计标签。会话切换及无状态模式可续读。
 5. 搜索引用最长 7 天；网页/PDF 保存引用沿用 `cleanfetch.file_ttl`（默认 24 小时）。重启、过期、清理或检测到文件身份/大小/修改时间变化时返回 `result_unavailable`，重新调用原工具。结果目录由可信宿主维护，不承诺抵御已有文件写权限且刻意保留元数据的修改。读取不请求上游，不消耗供应商额度。

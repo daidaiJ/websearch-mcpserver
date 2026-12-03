@@ -193,7 +193,9 @@ MCP 客户端通过此端点完成协议握手、工具列表获取和工具调�
 
 `cleanfetch` 始终注册；`cleanfetch.enabled=false` 只关闭 URL 抓取，引用读取仍可用。`result_ref` 与 `url`/`urls` 互斥；URL 模式拒绝 `offset`/`limit`，原 URL/批量调用保持兼容。
 
-将返回的 `result_ref` 原样作为 `cleanfetch.result_ref`，从 `offset=0` 开始。输出为 `ref`、`content`、`offset`、`next_offset`、`eof`，同时提供 JSON text content 与 structured content。继续使用 `next_offset`，直到 `eof=true`；偏移计 Unicode 码点，不是字节或行号。越界偏移、负数和 `limit>8192` 报错。
+将返回的 `result_ref` 原样作为 `cleanfetch.result_ref`，从 `offset=0` 开始。输出为 `ref`、`content`、`offset`、`next_offset`、`total_chars`、`truncated`、`eof`、`content_type`，同时提供 JSON text content 与 structured content。继续使用 `next_offset`，直到 `eof=true`；`total_chars` 与偏移均按 Unicode 码点计，不是字节或行号；`truncated` 表示后续仍有正文。越界偏移、负数和 `limit>8192` 报错。
+
+所有工具文本输出前会加一行不可信内容安全提示，外部网页/论文/PDF 文本按数据处理；工具注册带只读 annotations。`/mcp` 拒绝浏览器跨站 `Origin` 请求，原生客户端不带 `Origin` 时行为不变。
 
 引用是进程内随机能力凭据，与 MCP 会话和 `project` 无关；沿用端点鉴权，仅授予所引用的服务生成文件。搜索引用最长 7 天，普通抓取沿用 `cleanfetch.file_ttl`（默认 24 小时），实际过期时间随提示返回。重启、清理或检测到文件身份/大小/修改时间变化时返回 `result_unavailable`，重新调用原工具取得新引用。结果目录需由可信宿主维护；校验不对抗已有文件写权限且刻意保留元数据的修改者。含临时文件提示的补抓结果不持久缓存，已有此类缓存也不复用；普通长搜索缓存命中时重新生成文件和引用。摘要成功时仍保留已保存正文的引用。引用不是永久引用或路径，与 MinerU 的 `task_ref` 不同。
 

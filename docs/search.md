@@ -443,7 +443,7 @@ StackExchange / Wikipedia / arXiv 同样走站点特判：StackExchange 问题�
 
 #### cleanfetch 引用读取
 
-始终注册，只接受本服务返回的 `result_ref`。调用 `cleanfetch(result_ref, offset=0, limit=4096)`，按 `next_offset` 续读到 `eof=true`；单次最多 8192 Unicode 字符，正文在 `content`。响应只返回一份 JSON 文本，不再把同一份正文重复放进 `structuredContent`。无需 Docker 或宿主文件权限，不重新请求来源；沿用 `/mcp` 鉴权。引用跨 MCP 会话有效，重启、过期/清理或检测到文件身份/大小/修改时间变化后失效。完整契约见 [API 文档](api.md#长结果读取)。
+始终注册，只接受本服务返回的 `result_ref`。调用 `cleanfetch(result_ref, offset=0, limit=4096)`，按 `next_offset` 续读到 `eof=true`；单次最多 8192 Unicode 字符，正文在 `content`。响应同时给出 `total_chars`、`truncated` 与 `content_type`，便于判断还需读多少。响应只返回一份 JSON 文本，不再把同一份正文重复放进 `structuredContent`。无需 Docker 或宿主文件权限，不重新请求来源；沿用 `/mcp` 鉴权。引用跨 MCP 会话有效，重启、过期/清理或检测到文件身份/大小/修改时间变化后失效。完整契约见 [API 文档](api.md#长结果读取)。
 
 ### `file_search` — 本地文件快速检索
 
