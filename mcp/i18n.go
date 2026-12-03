@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"context"
 	"reflect"
 
 	"websearch/pkg/i18n"
@@ -22,7 +23,11 @@ func addTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.ToolHa
 	if tool.InputSchema == nil {
 		tool.InputSchema = localizeInputSchema[In]()
 	}
-	mcp.AddTool(server, tool, handler)
+	wrapped := func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+		result, out, err := handler(ctx, req, in)
+		return hardenToolResult(result), out, err
+	}
+	mcp.AddTool(server, tool, wrapped)
 }
 
 // localizeInputSchema 推断 In 类型的输入 Schema 并逐层渲染 description。

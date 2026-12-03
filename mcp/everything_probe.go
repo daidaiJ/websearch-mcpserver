@@ -82,7 +82,7 @@ func addEverythingTool(server *mcp.Server) {
 	}
 	desc += i18n.T("mcp.tool.file_search.time")
 	desc += i18n.T("mcp.tool.file_search.paging")
-	addTool(server, &mcp.Tool{Name: "file_search", Description: desc}, FileSearch)
+	addTool(server, &mcp.Tool{Name: "file_search", Description: desc, Annotations: readOnlyAnnotations(false, true)}, FileSearch)
 	log.InfoT("log.mcp.available_tool_file_search")
 }
 
