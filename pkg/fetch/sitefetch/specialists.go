@@ -1,6 +1,13 @@
 package sitefetch
 
-import "context"
+import (
+	"context"
+	"time"
+)
+
+// defaultRequestTimeout caps site-specific API calls. These are best-effort
+// enrichments; a slow or unreachable host must not consume the search budget.
+const defaultRequestTimeout = 6 * time.Second
 
 // SpecialistFetcher is a site-specific reader that replaces the generic
 // HTML-to-Markdown path for one URL family.
@@ -36,6 +43,11 @@ func FetchSpecialist(ctx context.Context, rawURL string) (text, provider string,
 			continue
 		}
 		text, err = fetcher.Fetch(ctx, rawURL)
+		if err != nil {
+			MarkFailure(rawURL, err)
+		} else {
+			ClearFailure(rawURL)
+		}
 		return text, fetcher.Provider(), true, err
 	}
 	return "", "", false, nil

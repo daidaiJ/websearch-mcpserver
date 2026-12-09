@@ -46,7 +46,7 @@ func NewGitHubFetcher(tokens []string) *GitHubFetcher {
 			filtered = append(filtered, t)
 		}
 	}
-	return &GitHubFetcher{tokens: filtered, client: &http.Client{Timeout: 15 * time.Second}}
+	return &GitHubFetcher{tokens: filtered, client: &http.Client{Timeout: defaultRequestTimeout}}
 }
 
 // MatchGitHub 判断 URL 是否属于 github.com（特判接管范围，含 www 前缀）。

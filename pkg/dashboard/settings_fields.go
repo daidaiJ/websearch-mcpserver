@@ -118,6 +118,7 @@ func settingFields(c config.Config) map[string]settingField {
 	boolField("smartsearch.show_meta", smart.ShowMeta, false)
 	enum("smartsearch.off_topic_guard", smart.OffTopicGuardMode(), true, "shadow", "enforce", "off")
 	integer("smartsearch.engine_timeout_sec", max(-1, smart.EngineTimeoutSec), -1, 3600, true)
+	integer("smartsearch.fetch_top_n_timeout_sec", int(smart.FetchTopNTimeout().Seconds()), 1, 3600, true)
 	integer("smartsearch.inline_max_chars", max(-1, smart.InlineMaxChars), -1, 10000000, false)
 	ratio("smartsearch.relevance_threshold", smart.RelevanceThreshold, true)
 	boolField("smartsearch.mmr.enabled", smart.MMR.Enabled, true)

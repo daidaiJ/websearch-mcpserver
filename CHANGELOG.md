@@ -2,6 +2,41 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## v3.11.2 — 2026-12-09（fetch_top_n 预算与 no-proxy 快速跳过）
+
+> 本版修复 `fetch_top_n` 在父 context 携带长 deadline 时正文补抓预算失效的问题，把总预算改为配置项 `smartsearch.fetch_top_n_timeout_sec`（默认 20 秒），站点特判抓取单请求从 15 秒收紧到 6 秒；同时加入按代理状态匹配的 no-proxy 域名黑名单、运行时负缓存与 `sitefetch` CLI，让域名级 TLS/拨号超时只付一次代价。既有配置无需迁移。
+
+### 新增
+
+- **`smartsearch.fetch_top_n_timeout_sec`**：正文补抓阶段总预算（秒），默认 20；`0` 或负数仍取默认值，始终保留上限。三条 sitefetch 按 6s 串行上界 18s，留 2s 余量。字段已注册进控制中心设置契约。
+- **no-proxy 域名黑名单**：新增 `sitefetch.blocklist_file`、`sitefetch.no_proxy_hosts`、`sitefetch.failure_ttl_min`。`fetch_top_n` 命中后只保留搜索摘要，不再深度抓取；显式 `cleanfetch` 仍按请求尝试。条目按 `proxy_state` 匹配：`direct` 记录只在无代理时生效，代理状态变化后自动不再命中；有代理时的瞬时网络失败按 TTL 进入运行时负缓存。
+- **`websearch-mcp-cli sitefetch`**：`list` / `add` / `remove` / `import` 管理持久名单；`import` 接受一行一个域名（可附原因，`#` 注释）或 `{"version":1,"hosts":[...]}` JSON。`-c` 可放在 `sitefetch` 前后。
+
+### 变更
+
+- `fetch_top_n` 总预算默认 20 秒；父 ctx 更短时自动取父，不再继承网关的 120 秒死线。
+- Wikipedia / GitHub / StackExchange / arXiv 站点特判客户端单请求超时从 15 秒收紧到 6 秒。
+- `sitefetch.blocklist_file` 的相对路径统一按配置文件目录解析，HTTP 服务与 CLI 使用同一规则。
+- `direct` 状态下的确定性网络失败持久保存到名单，不按时间过期；只有代理可用时的瞬时失败使用 `failure_ttl_min`。
+- 命中黑名单的条目保留原搜索摘要，不标注为抓取失败；GitHub API 特判路径同样记录成功/失败。
+
+### 修复
+
+- 父 context 已带 deadline 时，`fetch_top_n` 不再绕过补抓预算；单次搜索的正文补抓阶段始终受配置上限约束。
+- 同一域名反复 TLS 握手超时不再每次等待 6–15 秒；失败一次后后续自动跳过，直到代理状态变化或人工移除。
+- 相对 `blocklist_file` 在服务端按进程 cwd、CLI 按配置目录解析的不一致问题。
+
+### 升级注意
+
+- 无需迁移；默认 20 秒是行为变化：旧版在网关长 deadline 下可能等待到 120 秒，升级后补抓阶段最多 20 秒。
+- 名单默认空，不改变现有抓取；国内直连不可达的域名可写入 `sitefetch.no_proxy_hosts` 或用 `sitefetch import` 初始化。
+- CLI 与服务共用同一配置文件；建议用服务运行用户执行 `sitefetch`，确保名单文件可写，否则 `direct` 失败只能留在内存、重启后丢失。
+- 控制中心设置页可读取和修改补抓预算；管理操作写入仍需配置 `dashboard.admin_password`。
+
+### 后续计划（v3.12.0）
+
+- 为运行时 no-proxy 名单提供一组 API 与控制中心页面：查看 `list`、增删、批量 `import`，并展示来源与代理状态，运行时调整无需手工改文件或重启。
+
 ## v3.11.1 — 2026-12-03（配置自检、Firecrawl/You.com 与 LlamaParse）
 
 > 本版加入 CLI `validate` / `doctor` 配置自检、Firecrawl 与 You.com 两个搜索源、LlamaParse CE 第二云端 PDF 解析供应商，并加厚 MCP 结果信任边界与抓取元数据；同时合入 cleanfetch 本地 HTML、Firecrawl Local、医学 MCP、nogon 设计借鉴与 SQLite 驱动评估等调研文档。既有配置与启动方式保持兼容，升级不需要迁移。

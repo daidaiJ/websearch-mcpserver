@@ -71,14 +71,21 @@ cache:
 # 网页抓取：单页上限 5MB，内联正文 20k 字符，超出落盘由 result_ref 分段读回。
 cleanfetch:
   enabled: true
-  timeout_sec: 20
+  timeout_sec: 10
   max_fetch_size_mb: 5
   max_inline_chars: 20000
   auto_proxy: true
 
+# 站点特判抓取的 no-proxy 黑名单：direct 状态命中后只返回搜索摘要。
+sitefetch:
+  blocklist_file: data/sitefetch_no_proxy.json
+  no_proxy_hosts: []
+  failure_ttl_min: 30
+
 smartsearch:
   max_size: 10
   fetch_top_n: 0
+  fetch_top_n_timeout_sec: 20
   engine_timeout_sec: 8
   inline_max_chars: 20000
 

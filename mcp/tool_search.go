@@ -13,6 +13,7 @@ import (
 	"websearch/pkg/cache"
 	"websearch/pkg/errcode"
 	fetchcontent "websearch/pkg/fetch"
+	"websearch/pkg/fetch/sitefetch"
 	"websearch/pkg/fetch/webfetch"
 	"websearch/pkg/i18n"
 	"websearch/pkg/log"
@@ -549,6 +550,10 @@ func enrichTopN(ctx context.Context, results []search.SearchResult, n int, fetch
 			defer release()
 			body, err := fetch(ctx, u)
 			if err != nil {
+				if errors.Is(err, sitefetch.ErrNoProxyBlocked) {
+					log.InfoT("log.mcp.fetch_top_n_skipped_no_proxy", "u", u, "err", err)
+					return
+				}
 				log.WarnT("log.mcp.fetch_top_n_fetch_failed", "u", u, "err", err)
 				if fetchcontent.IsLowQuality(err) {
 					out[i].Content = annotateLowQuality(out[i].Content)
@@ -631,10 +636,20 @@ func isAntiBotFailure(err error) bool {
 // HEAD 体积预检 + webfetch 抓取 + 字节上限截断，与 cleanfetch 的 fetchCleanPage
 // 同一套防线（F4）。github.com、StackExchange、Wikipedia、arXiv 与 cleanfetch
 // 同口径走站点 API；webfetch 未就绪时惰性初始化，仍失败则报错（fail closed，F1）。
-func fetchPageContent(ctx context.Context, rawURL string) (pageContent, error) {
+func fetchPageContent(ctx context.Context, rawURL string) (pc pageContent, err error) {
+	if reason, blocked := sitefetch.Blocked(rawURL); blocked {
+		return pageContent{}, fmt.Errorf("%w: %s", sitefetch.ErrNoProxyBlocked, reason)
+	}
 	if err := validateURLSecurity(rawURL); err != nil {
 		return pageContent{}, err
 	}
+	defer func() {
+		if err != nil {
+			sitefetch.MarkFailure(rawURL, err)
+		} else {
+			sitefetch.ClearFailure(rawURL)
+		}
+	}()
 	if text, matched, apiErr := fetchViaGithubAPI(ctx, rawURL); matched && apiErr == nil {
 		return pageContent{text: truncateFetchContent(text)}, nil
 	}
@@ -700,11 +715,7 @@ func enrichFetchedTopN(ctx context.Context, results []search.SearchResult, n int
 	if n <= 0 {
 		return results
 	}
-	fetchCtx := ctx
-	cancel := func() {}
-	if _, ok := ctx.Deadline(); !ok {
-		fetchCtx, cancel = context.WithTimeout(ctx, 15*time.Second)
-	}
+	fetchCtx, cancel := context.WithTimeout(ctx, smartSearchConf.FetchTopNTimeout())
 	defer cancel()
 	return enrichTopN(fetchCtx, results, n, fetchPageContent)
 }

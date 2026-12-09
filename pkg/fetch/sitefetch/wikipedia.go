@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"time"
 
 	"websearch/pkg/i18n"
 )
@@ -30,7 +29,7 @@ type WikipediaFetcher struct {
 }
 
 func NewWikipediaFetcher() *WikipediaFetcher {
-	return &WikipediaFetcher{client: &http.Client{Timeout: 15 * time.Second}}
+	return &WikipediaFetcher{client: &http.Client{Timeout: defaultRequestTimeout}}
 }
 
 func (f *WikipediaFetcher) Provider() string { return "wikipedia_api" }

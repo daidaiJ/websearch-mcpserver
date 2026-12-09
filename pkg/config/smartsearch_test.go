@@ -24,6 +24,26 @@ func TestSmartSearchEngineTimeout(t *testing.T) {
 	}
 }
 
+// TestSmartSearchFetchTopNTimeout 正文补抓预算未配置时取默认 20s，正值按秒生效。
+func TestSmartSearchFetchTopNTimeout(t *testing.T) {
+	cases := []struct {
+		sec  int
+		want time.Duration
+	}{
+		{0, 20 * time.Second},
+		{-1, 20 * time.Second},
+		{8, 8 * time.Second},
+		{20, 20 * time.Second},
+		{45, 45 * time.Second},
+	}
+	for _, tc := range cases {
+		got := SmartSearchConfig{FetchTopNBudgetSec: tc.sec}.FetchTopNTimeout()
+		if got != tc.want {
+			t.Errorf("FetchTopNBudgetSec=%d → %v, 期望 %v", tc.sec, got, tc.want)
+		}
+	}
+}
+
 // TestSmartSearchPrimarySourceBoostEnabled 一手源加分未配置时默认开启，显式 false 才关闭。
 func TestSmartSearchPrimarySourceBoostEnabled(t *testing.T) {
 	off := false

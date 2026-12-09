@@ -170,6 +170,11 @@ func fetchViaGithubAPI(ctx context.Context, rawURL string) (text string, matched
 	}
 	started := time.Now()
 	text, err = siteFetchGitHub.Fetch(ctx, rawURL)
+	if err != nil {
+		sitefetch.MarkFailure(rawURL, err)
+	} else {
+		sitefetch.ClearFailure(rawURL)
+	}
 	telemetry.RecordEventContext(ctx, telemetry.Event{
 		Kind: "provider", Provider: "github_api", Query: rawURL,
 		Success: err == nil, Duration: time.Since(started), ResultCount: 1, Error: err,

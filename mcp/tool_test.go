@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"websearch/pkg/config"
 	fetchcontent "websearch/pkg/fetch"
 	"websearch/pkg/fetch/jina"
+	"websearch/pkg/fetch/sitefetch"
 	"websearch/pkg/fetch/webfetch"
 	"websearch/pkg/i18n"
 	"websearch/pkg/search"
@@ -307,6 +309,49 @@ func TestPDFParserHandler_RejectsPrivateURL(t *testing.T) {
 
 // TestEnrichTopN_LowQualityKeepsSnippet 验证导航壳/验证页不会覆盖已有摘要，
 // 而是保留摘要并给出明确提示。
+// TestEnrichTopN_NoProxyBlockedKeepsSnippet 验证命中 no-proxy 黑名单时只保留
+// 搜索摘要，不覆盖成“抓取失败”文案。
+func TestEnrichTopN_NoProxyBlockedKeepsSnippet(t *testing.T) {
+	in := []search.SearchResult{{Title: "a", Url: "https://zh.wikipedia.org/wiki/Go", Content: "snip-a"}}
+	fetch := func(_ context.Context, _ string) (pageContent, error) {
+		return pageContent{}, fmt.Errorf("%w: TLS handshake timeout", sitefetch.ErrNoProxyBlocked)
+	}
+	out := enrichTopN(context.Background(), in, 1, fetch)
+	if out[0].Content != "snip-a" {
+		t.Fatalf("blocked host must keep the raw snippet, got %q", out[0].Content)
+	}
+}
+
+func TestFetchPageContentSkipsNoProxyHost(t *testing.T) {
+	oldLookup := lookupHost
+	lookupHost = func(string) ([]string, error) { return []string{"93.184.216.34"}, nil }
+	t.Cleanup(func() { lookupHost = oldLookup })
+
+	path := filepath.Join(t.TempDir(), "blocklist.json")
+	if err := sitefetch.Configure(path, []string{"example.com"}, time.Minute, func() string { return "" }); err != nil {
+		t.Fatalf("configure blocklist: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = sitefetch.Configure("", nil, time.Minute, func() string { return "" })
+	})
+
+	oldSpecialist := siteFetchSpecialist
+	called := false
+	siteFetchSpecialist = func(context.Context, string) (string, string, bool, error) {
+		called = true
+		return "", "", false, nil
+	}
+	t.Cleanup(func() { siteFetchSpecialist = oldSpecialist })
+
+	_, err := fetchPageContent(context.Background(), "https://example.com/page")
+	if !errors.Is(err, sitefetch.ErrNoProxyBlocked) {
+		t.Fatalf("expected ErrNoProxyBlocked, got %v", err)
+	}
+	if called {
+		t.Fatal("blocked host must not reach the specialist fetcher")
+	}
+}
+
 func TestEnrichTopN_LowQualityKeepsSnippet(t *testing.T) {
 	in := []search.SearchResult{{Title: "a", Url: "https://a.example/x", Content: "snip-a"}}
 	fetch := func(_ context.Context, rawURL string) (pageContent, error) {

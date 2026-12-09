@@ -33,6 +33,7 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr, i18n.T("cli.usage.cmd_init"))
 	fmt.Fprintln(os.Stderr, i18n.T("cli.usage.cmd_validate"))
 	fmt.Fprintln(os.Stderr, i18n.T("cli.usage.cmd_doctor"))
+	fmt.Fprintln(os.Stderr, i18n.T("cli.usage.cmd_sitefetch"))
 	fmt.Fprintln(os.Stderr, i18n.T("cli.usage.cmd_version"))
 	fmt.Fprintln(os.Stderr, i18n.T("cli.usage.cmd_help"))
 	fmt.Fprintln(os.Stderr)
@@ -47,6 +48,7 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr, i18n.T("cli.usage.example_init"))
 	fmt.Fprintln(os.Stderr, i18n.T("cli.usage.example_validate"))
 	fmt.Fprintln(os.Stderr, i18n.T("cli.usage.example_doctor"))
+	fmt.Fprintln(os.Stderr, i18n.T("cli.usage.example_sitefetch"))
 }
 
 // runCheck executes validate/doctor without letting a broken config abort the
@@ -244,6 +246,11 @@ func main() {
 	case "doctor":
 		opts := doctor.Options{Online: !offline, Timeout: checkTimeout}
 		if code := runCheck(os.Stdout, "doctor", configPath, opts, jsonOutput); code != 0 {
+			os.Exit(code)
+		}
+		return
+	case "sitefetch":
+		if code := runSitefetch(args[1:], configPath); code != 0 {
 			os.Exit(code)
 		}
 		return

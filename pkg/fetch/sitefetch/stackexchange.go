@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	"websearch/pkg/i18n"
 )
@@ -45,7 +44,7 @@ type StackExchangeFetcher struct {
 }
 
 func NewStackExchangeFetcher() *StackExchangeFetcher {
-	return &StackExchangeFetcher{client: &http.Client{Timeout: 15 * time.Second}}
+	return &StackExchangeFetcher{client: &http.Client{Timeout: defaultRequestTimeout}}
 }
 
 func (f *StackExchangeFetcher) Provider() string { return "stackexchange_api" }

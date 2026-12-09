@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"time"
 
 	"websearch/pkg/i18n"
 )
@@ -29,7 +28,7 @@ type ArxivFetcher struct {
 }
 
 func NewArxivFetcher() *ArxivFetcher {
-	return &ArxivFetcher{client: &http.Client{Timeout: 15 * time.Second}}
+	return &ArxivFetcher{client: &http.Client{Timeout: defaultRequestTimeout}}
 }
 
 func (f *ArxivFetcher) Provider() string { return "arxiv_api" }

@@ -13,6 +13,23 @@ import (
 
 func boolPtr(b bool) *bool { return &b }
 
+func TestResolvePath(t *testing.T) {
+	oldDir := configDir
+	configDir = filepath.Join("root", "conf")
+	t.Cleanup(func() { configDir = oldDir })
+
+	if got, want := ResolvePath("data/blocklist.json"), filepath.Join("root", "conf", "data", "blocklist.json"); got != want {
+		t.Errorf("relative path = %q, want %q", got, want)
+	}
+	abs := filepath.Join(t.TempDir(), "blocklist.json")
+	if got := ResolvePath(abs); got != abs {
+		t.Errorf("absolute path = %q, want %q", got, abs)
+	}
+	if got := ResolvePath("  "); got != "" {
+		t.Errorf("blank path = %q, want empty", got)
+	}
+}
+
 func TestDefault(t *testing.T) {
 	conf := Default()
 	if conf.GetMode() != ModeEngine {

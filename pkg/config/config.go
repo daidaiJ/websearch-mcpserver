@@ -83,6 +83,7 @@ type Config struct {
 	Google             GoogleConfig        `mapstructure:"google"`
 	Academic           AcademicConfig      `mapstructure:"academic"`
 	CleanFetch         CleanFetchConfig    `mapstructure:"cleanfetch"`
+	SiteFetch          SiteFetchConfig     `mapstructure:"sitefetch"`
 	PDFParser          PDFParserConfig     `mapstructure:"pdf_parser"`
 	Everything         EverythingConfig    `mapstructure:"everything"`
 	Proxy              ProxyConfig         `mapstructure:"proxy"`
@@ -674,6 +675,14 @@ func (c CleanFetchConfig) OutputTTL() time.Duration {
 // AutoProxyEnabled 报告原生 cleanfetch 是否自动跟随全局代理，默认开启。
 func (c CleanFetchConfig) AutoProxyEnabled() bool {
 	return c.AutoProxy == nil || *c.AutoProxy
+}
+
+// SiteFetchConfig 站点特判抓取（Wikipedia/GitHub/StackExchange/arXiv）的
+// 预算与 no-proxy 黑名单。域名级 TLS 超时只付一次代价，后续按代理状态跳过。
+type SiteFetchConfig struct {
+	BlocklistFile string   `mapstructure:"blocklist_file"`  // JSON 黑名单路径；缺省 data/sitefetch_no_proxy.json
+	NoProxyHosts  []string `mapstructure:"no_proxy_hosts"`  // 启动即生效的初始域名（支持 *.example.com）
+	FailureTTLMin int      `mapstructure:"failure_ttl_min"` // 运行时失败负缓存 TTL（分钟），默认 30
 }
 
 // ── PDF 解析配置 ──
@@ -1454,17 +1463,18 @@ type LogConfig struct {
 
 // SmartSearchConfig smartsearch 工具高级配置。
 type SmartSearchConfig struct {
-	MaxSize            int                          `mapstructure:"max_size"`             // 全局最大结果数（按 score 排序后截断），0 = 不限
-	FetchTopN          int                          `mapstructure:"fetch_top_n"`          // 服务端默认抓取正文条数（agent 未传 fetch_top_n 参数时生效），默认 0 = 与旧版一致不抓取；1-5 = 一次搜索即含正文
-	ShowMeta           bool                         `mapstructure:"show_meta"`            // 输出中是否显示引擎来源和 score（默认 true）
-	Enhance            *bool                        `mapstructure:"enhance"`              // 是否启用 Wigolo 本地评分增强（RRF+词汇对齐+域名品质+多层 Boost），默认 true
-	PrimarySourceBoost *bool                        `mapstructure:"primary_source_boost"` // 数据/统计意图下的官方一手源加分（FirstData 式权威层级），默认 true
-	RelevanceThreshold float64                      `mapstructure:"relevance_threshold"`  // 增强评分后的相关性阀值，低于此值丢弃（Top-1/每引擎保底），默认 0.05
-	InlineMaxChars     int                          `mapstructure:"inline_max_chars"`     // 渲染响应内联字符上限，超限整体落盘临时文件（0 = 默认 32768，负数 = 禁用落盘）
-	OffTopicGuard      string                       `mapstructure:"off_topic_guard"`      // off-topic 整桶守卫模式：shadow（默认，只记录不丢弃）/ enforce（拦截）/ off
-	EngineTimeoutSec   int                          `mapstructure:"engine_timeout_sec"`   // 单引擎软超时（秒），默认 10；负数 = 只依赖请求 ctx 死线
-	MMR                MMRConfig                    `mapstructure:"mmr"`                  // MMR 多样性重排配置
-	Engines            map[string]SmartSearchEngine `mapstructure:"engines"`              // 按引擎名配置
+	MaxSize            int                          `mapstructure:"max_size"`                // 全局最大结果数（按 score 排序后截断），0 = 不限
+	FetchTopN          int                          `mapstructure:"fetch_top_n"`             // 服务端默认抓取正文条数（agent 未传 fetch_top_n 参数时生效），默认 0 = 与旧版一致不抓取；1-5 = 一次搜索即含正文
+	ShowMeta           bool                         `mapstructure:"show_meta"`               // 输出中是否显示引擎来源和 score（默认 true）
+	Enhance            *bool                        `mapstructure:"enhance"`                 // 是否启用 Wigolo 本地评分增强（RRF+词汇对齐+域名品质+多层 Boost），默认 true
+	PrimarySourceBoost *bool                        `mapstructure:"primary_source_boost"`    // 数据/统计意图下的官方一手源加分（FirstData 式权威层级），默认 true
+	RelevanceThreshold float64                      `mapstructure:"relevance_threshold"`     // 增强评分后的相关性阀值，低于此值丢弃（Top-1/每引擎保底），默认 0.05
+	InlineMaxChars     int                          `mapstructure:"inline_max_chars"`        // 渲染响应内联字符上限，超限整体落盘临时文件（0 = 默认 32768，负数 = 禁用落盘）
+	OffTopicGuard      string                       `mapstructure:"off_topic_guard"`         // off-topic 整桶守卫模式：shadow（默认，只记录不丢弃）/ enforce（拦截）/ off
+	EngineTimeoutSec   int                          `mapstructure:"engine_timeout_sec"`      // 单引擎软超时（秒），默认 10；负数 = 只依赖请求 ctx 死线
+	FetchTopNBudgetSec int                          `mapstructure:"fetch_top_n_timeout_sec"` // fetch_top_n 正文补抓总预算（秒），默认 20；与父 ctx 取更短者
+	MMR                MMRConfig                    `mapstructure:"mmr"`                     // MMR 多样性重排配置
+	Engines            map[string]SmartSearchEngine `mapstructure:"engines"`                 // 按引擎名配置
 }
 
 // off-topic 整桶守卫三态（P1-7 回查处置，2026-10-06 用户拍板：默认 shadow）。
@@ -1490,6 +1500,19 @@ func (c SmartSearchConfig) OffTopicGuardMode() string {
 // defaultEngineTimeoutSec per-engine 软超时缺省值（秒）：
 // 与 antirobot.Searcher 的默认单引擎预算一致，慢引擎不再拖住整次请求。
 const defaultEngineTimeoutSec = 10
+
+// defaultFetchTopNBudgetSec fetch_top_n 正文补抓总预算缺省值（秒）：
+// 三条 sitefetch 按 6s 串行上界 18s，留 2s 余量。
+const defaultFetchTopNBudgetSec = 20
+
+// FetchTopNTimeout 返回正文补抓总预算：未配置或非正数取默认 20s。
+// 始终保留上限，避免嵌套请求继承网关 120s 死线后无限等待。
+func (c SmartSearchConfig) FetchTopNTimeout() time.Duration {
+	if c.FetchTopNBudgetSec <= 0 {
+		return defaultFetchTopNBudgetSec * time.Second
+	}
+	return time.Duration(c.FetchTopNBudgetSec) * time.Second
+}
 
 // EngineTimeout 返回 per-engine 软超时：未配置（零值）取默认 10s，
 // 显式负数 = 关闭软超时（只依赖请求 ctx）。
@@ -1945,6 +1968,14 @@ func decodeMainConfig(v *viper.Viper) (*Config, error) {
 		conf.CleanFetch.MaxRetries = 1
 	}
 
+	// 站点特判抓取的 no-proxy 黑名单：默认文件 + 30 分钟负缓存。
+	if conf.SiteFetch.BlocklistFile == "" {
+		conf.SiteFetch.BlocklistFile = "data/sitefetch_no_proxy.json"
+	}
+	if conf.SiteFetch.FailureTTLMin <= 0 {
+		conf.SiteFetch.FailureTTLMin = 30
+	}
+
 	// MinerU 远程 PDF 精准解析默认开启（false 则远程 URL 一律不走 MinerU）
 	if !v.IsSet("pdf_parser.mineru_remote_pdf") {
 		conf.PDFParser.MinerURemotePDF = true
@@ -2047,6 +2078,10 @@ func Default() *Config {
 			MaxFetchSizeMB: 10,
 			MaxRetries:     1,
 		},
+		SiteFetch: SiteFetchConfig{
+			BlocklistFile: "data/sitefetch_no_proxy.json",
+			FailureTTLMin: 30,
+		},
 		PDFParser: PDFParserConfig{
 			MinerURemotePDF: true,
 		},
@@ -2120,6 +2155,16 @@ func GetConfigDir() string {
 		return cwd
 	}
 	return os.TempDir()
+}
+
+// ResolvePath resolves a relative path against the loaded config file directory.
+// Absolute paths and empty strings are returned unchanged.
+func ResolvePath(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" || filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(GetConfigDir(), path)
 }
 
 // GetConfigFile returns the exact file Viper loaded. The dashboard uses this

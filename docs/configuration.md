@@ -73,6 +73,19 @@ mode: engine
 
 配置加载失败本身会作为一条 `config.load` 错误输出，命令仍会打印汇总并以非零码退出；`doctor` 会跳过依赖有效配置的检查，不会因为 YAML 损坏或文件缺失而无法执行。输出不会包含 Key 值。
 
+### no-proxy 黑名单：`sitefetch`
+
+`fetch_top_n` 命中黑名单时只保留搜索摘要，不再做深度抓取；显式 `cleanfetch` 仍按请求尝试。条目按代理状态匹配：`direct` 记录只在无代理时生效，切换代理后自动不再命中；`failure_ttl_min` 只作用于有代理时的瞬时网络失败。
+
+```bash
+./websearch-mcp-cli sitefetch list -c ~/.config/websearch/config.yaml
+./websearch-mcp-cli sitefetch add example.org "TLS handshake timeout" -c ~/.config/websearch/config.yaml
+./websearch-mcp-cli sitefetch import no-proxy-hosts.txt -c ~/.config/websearch/config.yaml
+./websearch-mcp-cli sitefetch remove example.org -c ~/.config/websearch/config.yaml
+```
+
+`import` 接受一行一个域名的文本（可附原因，`#` 开头为注释），也接受 `{"version":1,"hosts":[...]}` JSON。`-c` 可放在 `sitefetch` 前后。
+
 ---
 
 ## 完整配置
@@ -408,6 +421,12 @@ cleanfetch:
   auto_proxy: true          # 原生 cleanfetch/PDF 抓取自动跟随全局代理（含系统代理检测），默认 true；false = 强制直连
   max_retries: 1            # 最大重试次数（上游对 429/502/503 与传输错误重试），默认 1
 
+# 站点特判抓取的 no-proxy 黑名单（默认空；命中后 fetch_top_n 只保留摘要）
+sitefetch:
+  blocklist_file: data/sitefetch_no_proxy.json  # JSON 文件；相对路径按配置文件目录解析
+  no_proxy_hosts: []        # direct 状态生效；支持 example.com / *.example.com
+  failure_ttl_min: 30       # 有代理时的瞬时失败 TTL；direct 失败持久保存
+
 # PDF 解析工具（默认关闭，独立于 cleanfetch）
 # MinerU AI 增强（可选）：有 Token 用精准 API（远程 URL，≤200MB/600页），无 Token 用 Agent 轻量 API（本地文件，≤10MB/20页）
 # 获取 Token: https://mineru.net/apiManage | 环境变量: MINERU_TOKEN
@@ -449,6 +468,8 @@ pdf_parser:
 # 搜索结果过滤与输出格式（可选）
 # smartsearch:
 #   max_size: 10          # 全局最大结果数（按 score 排序后截断），0 = 不限
+#   fetch_top_n: 0        # 服务端默认抓取正文条数（agent 未传 fetch_top_n 时生效），0 = 不抓取，1-5 = 抓前 N 条
+#   fetch_top_n_timeout_sec: 20 # 正文补抓总预算（秒），默认 20；超预算保留摘要，始终与父 ctx 取更短者
 #   show_meta: true       # 输出中显示引擎来源和相关性分数（默认 true）
 #   enhance: true         # 本地评分增强（RRF 融合 + 词汇对齐 + 域名品质 + 多层 Boost + 阀值过滤），默认 true
 #   primary_source_boost: true # 数据/统计意图下的官方一手源加分（FirstData 式权威层级），默认 true
@@ -754,6 +775,9 @@ dashboard:
 | `cleanfetch.use_system_proxy` | false | 自动使用系统代理（环境变量+注册表） |
 | `cleanfetch.auto_proxy` | true | 原生 cleanfetch/PDF 抓取自动跟随全局代理；false = 强制直连（不影响 API 供应商的 `proxy.api_providers`） |
 | `cleanfetch.max_retries` | 1 | 上游对 429/502/503 与传输错误的重试次数；失败页会在约 2s 后进入回退链 |
+| `sitefetch.blocklist_file` | `data/sitefetch_no_proxy.json` | no-proxy 域名黑名单 JSON；相对路径按配置文件目录解析 |
+| `sitefetch.no_proxy_hosts` | `[]` | 启动即生效的初始域名，支持 `example.com` / `*.example.com`；只匹配 `direct` 状态 |
+| `sitefetch.failure_ttl_min` | 30 | 有代理时的瞬时网络失败负缓存 TTL（分钟）；`direct` 失败持久保存，不按时间过期 |
 | `pdf_parser.enabled` | false | 独立于 cleanfetch |
 | `pdf_parser.max_pages` | 20 | 省略 pages 时一次最多解析的页数；单个 pages 区间宽度上限 1000 页 |
 | `pdf_parser.mineru_model` | pipeline | pipeline / vlm |
@@ -779,6 +803,7 @@ dashboard:
 | `pdf_parser.pdfium.mode` | fallback | fallback=本地库失败后试一次 PDFium；primary=优先 PDFium（实验性），失败后回退本地库 |
 | `smartsearch.show_meta` | true | 输出中显示引擎来源和相关性分数 |
 | `smartsearch.fetch_top_n` | 0 | 服务端默认抓取正文条数（agent 未传 `fetch_top_n` 参数时生效）；默认 0 = 与旧版一致不抓取，1-5 = 一次搜索即含正文（API 引擎走原文传参快速路径，网页引擎内部抓取） |
+| `smartsearch.fetch_top_n_timeout_sec` | 20 | `fetch_top_n` 正文补抓总预算（秒）；超预算保留摘要，始终与父 ctx 取更短者；调小可更快返回，调大给慢站点更多时间 |
 | `smartsearch.enhance` | true | 本地评分增强 |
 | `smartsearch.primary_source_boost` | true | 数据/统计意图下的官方一手源加分（FirstData 式权威层级，`.gov`/`.gov.cn`、世界银行、IMF 等）；false = 关闭该分支 |
 | `smartsearch.relevance_threshold` | 0.05 | 增强后相关性阀值 |

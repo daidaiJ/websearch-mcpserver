@@ -2,6 +2,41 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## v3.11.2 — 2026-12-09 (fetch_top_n budget and no-proxy fast skip)
+
+> This release fixes `fetch_top_n` body-fetch budgets being bypassed when the parent context carries a long deadline, makes the total budget configurable through `smartsearch.fetch_top_n_timeout_sec` (default 20 seconds), and tightens site-specific fetch requests from 15 to 6 seconds. It also adds a proxy-state-aware no-proxy host blocklist, a runtime negative cache, and the `sitefetch` CLI, so domain-level TLS/dial timeouts are paid once. Existing configurations need no migration.
+
+### Added
+
+- **`smartsearch.fetch_top_n_timeout_sec`**: total budget in seconds for the body-fetch phase, default 20; `0` or a negative value still resolves to the default, and a cap always exists. Three sitefetch calls at 6s serialize to an 18s upper bound, leaving 2s of headroom. The field is registered in the dashboard settings contract.
+- **No-proxy host blocklist**: new `sitefetch.blocklist_file`, `sitefetch.no_proxy_hosts`, and `sitefetch.failure_ttl_min`. When `fetch_top_n` hits an entry it keeps the search snippet and skips the deep fetch; an explicit `cleanfetch` still attempts the request. Entries match by `proxy_state`: `direct` records apply only without a proxy and stop matching after the proxy state changes; transient failures with a proxy available enter a TTL-based runtime negative cache.
+- **`websearch-mcp-cli sitefetch`**: `list` / `add` / `remove` / `import` manage the persistent list; `import` accepts one host per line (optionally with a reason; `#` comments) or `{"version":1,"hosts":[...]}` JSON. `-c` may appear before or after `sitefetch`.
+
+### Changed
+
+- The `fetch_top_n` total budget defaults to 20 seconds; a shorter parent context wins, and the gateway's 120-second deadline is no longer inherited.
+- The Wikipedia / GitHub / StackExchange / arXiv site-specific clients drop their per-request timeout from 15 to 6 seconds.
+- Relative `sitefetch.blocklist_file` paths now resolve against the config file directory for both the HTTP service and the CLI.
+- Deterministic network failures in `direct` mode persist in the list without time-based expiry; only transient failures while a proxy is available use `failure_ttl_min`.
+- Blocklisted results keep their original search snippet without a fetch-failure annotation; the GitHub API site-specific path also records success and failure.
+
+### Fixed
+
+- When the parent context already has a deadline, `fetch_top_n` no longer bypasses its body-fetch budget; the phase is always bounded by the configured cap.
+- Repeated TLS handshake timeouts for the same host no longer cost 6–15 seconds every time; after one failure the host is skipped until the proxy state changes or an operator removes it.
+- Relative `blocklist_file` paths no longer resolve against the process cwd in the service and against the config directory in the CLI.
+
+### Upgrade notes
+
+- No migration is required. The 20-second default is a behavior change: older builds could wait up to 120 seconds under a long gateway deadline, while this release caps the body-fetch phase at 20 seconds.
+- The list is empty by default and does not change existing fetches. Add hosts that are unreachable over a direct connection to `sitefetch.no_proxy_hosts`, or seed the list with `sitefetch import`.
+- The CLI and the service share one config file. Run `sitefetch` as the service user so the blocklist stays writable; otherwise `direct` failures live only in memory and disappear on restart.
+- The dashboard settings page can read and change the body-fetch budget; administrative writes still require `dashboard.admin_password`.
+
+### Follow-up (v3.12.0)
+
+- Provide a set of APIs and a dashboard page for the runtime no-proxy list: list entries, add/remove, bulk import, and show source and proxy state, so runtime changes need no manual file edits or restarts.
+
 ## v3.11.1 — 2026-12-03 (config self-check, Firecrawl/You.com, and LlamaParse)
 
 > This release adds CLI `validate` / `doctor` configuration self-checks, Firecrawl and You.com as search sources, and LlamaParse CE as a second cloud PDF parser. It also hardens MCP result trust boundaries and fetch metadata, and merges research notes on cleanfetch local HTML, Firecrawl Local, medical MCP, nogon design, and SQLite driver evaluation. Existing configurations and startup modes remain compatible; no migration is required.

@@ -18,6 +18,7 @@ func TestExpandedSettingsValidateThroughPreview(t *testing.T) {
 		"black_list_host":                       []any{"example.org", "sub.example.net"},
 		"llm.base_url":                          "https://api.example.org/v1",
 		"smartsearch.engines.bing.weight":       float64(1.5),
+		"smartsearch.fetch_top_n_timeout_sec":   float64(30),
 		"everything.max_results":                float64(20),
 		"pdf_parser.llamaparse.monthly_credits": float64(5000),
 	}
@@ -36,6 +37,7 @@ func TestExpandedSettingsValidateThroughPreview(t *testing.T) {
 		"pdf_parser.mineru_page_batch_size":     float64(4),
 		"pdf_parser.llamaparse.monthly_credits": 1.5,
 		"smartsearch.engines.unknown.weight":    float64(1),
+		"smartsearch.fetch_top_n_timeout_sec":   float64(0),
 		"dashboard.admin_username":              "dummy-credential",
 		"everything.roots":                      []any{"D:/private"},
 	} {

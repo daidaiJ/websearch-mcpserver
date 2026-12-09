@@ -458,6 +458,15 @@ cleanfetch:
   max_retries: 1            # 最大重试次数（上游对 429/502/503 与传输错误重试），默认 1
 
 # ==============================================
+# 站点特判抓取的 no-proxy 黑名单（默认空；命中后 fetch_top_n 只保留摘要）
+# 条目按 proxy_state 匹配：direct 只在无代理时生效，代理状态变化后自动不再命中
+# ==============================================
+sitefetch:
+  blocklist_file: data/sitefetch_no_proxy.json  # JSON 黑名单；相对路径按配置文件目录解析，也可用 CLI sitefetch import 初始化
+  no_proxy_hosts: []        # 仅 direct 状态生效，支持 *.example.com
+  failure_ttl_min: 30       # 有代理时的瞬时失败 TTL；direct 状态不按时间过期
+
+# ==============================================
 # PDF 解析工具（基于 go-webfetch，独立于 cleanfetch）
 # 默认关闭，需显式 enabled: true 才会启用
 # ==============================================
@@ -524,6 +533,7 @@ log:
 #   max_size: 10          # 全局最大结果数（按 score 排序后截断），0 = 不限
 #   fetch_top_n: 0        # 服务端默认抓取正文条数（agent 未传 fetch_top_n 时生效），默认 0 = 与旧版一致不抓取；
 #                         # 设 1-5 = agent 未传参时也默认获取正文（API 引擎走原文传参快速路径，网页引擎内部抓取）
+#   fetch_top_n_timeout_sec: 20 # 正文补抓总预算（秒），默认 20；超预算保留摘要，始终与父 ctx 取更短者
 #   show_meta: true       # 输出中是否显示引擎来源和相关性分数（默认 true）
 #   enhance: true         # 是否启用本地评分增强（RRF 融合 + 词汇对齐 + 域名品质 + 多层 Boost + 阀值过滤），默认 true
 #   primary_source_boost: true # 数据/统计意图下的官方一手源加分（FirstData 式权威层级：.gov/.gov.cn、世界银行、IMF 等），默认 true

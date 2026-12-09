@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"websearch/pkg/antirobot"
 	"websearch/pkg/cache"
@@ -166,6 +167,14 @@ func applyEverything(conf config.Config) error {
 
 func applyWebFetch(conf config.Config) error {
 	siteFetchGitHub = sitefetch.NewGitHubFetcher(conf.GitHub.EffectiveTokenList())
+	if err := sitefetch.Configure(
+		config.ResolvePath(conf.SiteFetch.BlocklistFile),
+		conf.SiteFetch.NoProxyHosts,
+		time.Duration(conf.SiteFetch.FailureTTLMin)*time.Minute,
+		func() string { return conf.Proxy.GetProxyEndpoint() },
+	); err != nil {
+		log.WarnT("log.mcp.sitefetch_blocklist_load_failed", "err", err)
+	}
 	webfetchLazyCfg = &conf
 	if !conf.CleanFetch.Enabled && !conf.PDFParser.Enabled {
 		return nil

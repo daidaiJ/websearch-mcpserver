@@ -208,8 +208,9 @@ docker build -t websearch-mcpserver .
 
 ### 当前版本与未发布改动
 
-- 最新正式发布：`v3.11.1`（Release + GHCR + MCP Registry + npm 六包）；CLI `validate` / `doctor`、Firecrawl / You.com 搜索源、LlamaParse CE 第二 PDF OCR 供应商、MCP 不可信内容边界与抓取来源元数据随该版本落地。
-- `v3.11.1` 由 `v3.11.0` 之后的改动聚合：LlamaParse CE（`pkg/fetch/pdfocr` 抽象 + 月积分账本 + 上传/任务超时归因 + 控制中心月额度字段）、Firecrawl / You.com、`result_ref` 元数据与最终地址回填、`fetch_top_n` 站点特判复用、go-webfetch v0.3.1、CLI 配置自检，以及 cleanfetch 本地 HTML / Firecrawl Local / 医学 MCP / nogon / SQLite 驱动评估等文档。
+- 最新正式发布：`v3.11.2`（Release + GHCR + MCP Registry + npm 六包）；`fetch_top_n` 预算配置化（`smartsearch.fetch_top_n_timeout_sec`，默认 20s）、站点特判单请求 15s→6s、no-proxy 域名黑名单与 `sitefetch` CLI 随该版本落地。
+- `v3.11.2` 由 `v3.11.1` 之后的修复聚合：补抓预算不再继承网关 120s 死线；`sitefetch` 名单按 `proxy_state` 匹配（direct 失败持久化，代理可用时的瞬时失败走 TTL）；CLI `sitefetch list/add/remove/import`；相对 `blocklist_file` 统一按配置文件目录解析。
+- `v3.11.1` 的功能：CLI `validate` / `doctor`、Firecrawl / You.com 搜索源、LlamaParse CE 第二 PDF OCR 供应商、MCP 不可信内容边界与抓取来源元数据。
 - `v3.11.0` 之前的功能：React 控制中心、外挂 UI / `no_ui`、PR #35 / #36 / #37、额度热路径优化与 go-webfetch v0.3.0。
 - 全新部署首次 `start` / `install` 会生成默认启用的 `dashboard.yaml`；已有配置不迁移。`dashboard.enabled:false` 跳过控制中心后端，`dashboard.ui.enabled:false` 只保留 API，`-tags no_ui` 从二进制移除前端资产。
 
@@ -231,6 +232,7 @@ docker build -t websearch-mcpserver .
 
 - PDFium 加载路线对比（进程内 / 独立 worker / 启动预加载 / 短生命周期 / 纯 Go 替代），按首解与热解延迟、内存、畸形存活率、部署复杂度出结论；见 `docs/optimization-roadmap.md` P1。
 - 供应商传输层错误统一包 `KeyError` → 30 分钟冷却：单 Key 供应商一次网络瞬断即不可用（系统性问题）。
+- no-proxy 名单运行时管理 API / 控制中心页面（v3.12.0 计划）：list/add/remove/import、来源与 `proxy_state` 展示，运行时调整不再手工改文件或重启。
 - smartsearch 统一检索 `sources`（web/学术/file/wiki 分节聚合）已评审，推荐 Phase 1 = web + academic。
 - 搜索质量闭环暂缓项：D4 citation/untrusted 边界、D6 垂直源、D7 配置分层、D8 tracing 与显式 DI；D3 剩余 hybrid 包装 goroutine 与 cleanfetch 统一预算。
 - 上游限流导致的并发失败入口侧治理；缓存空闲连接参数（`ConnMaxIdleTime` / `MaxIdleConns`）复核。

@@ -73,6 +73,19 @@ Checks cover: config file readability and YAML parsing, unknown keys, `mode` spe
 
 A config load failure is emitted as a `config.load` error; the command still prints the summary and exits nonzero. `doctor` skips checks that need a valid config, so a broken YAML or missing file never prevents the command from running. Output never includes credential values.
 
+### No-proxy blocklist: `sitefetch`
+
+When `fetch_top_n` hits a blocklisted host it keeps the search snippet and skips the deep fetch; an explicit `cleanfetch` still attempts the request. Entries match by proxy state: `direct` entries apply only without a proxy and stop matching after the proxy state changes; `failure_ttl_min` applies only to transient network failures when a proxy is available.
+
+```bash
+./websearch-mcp-cli sitefetch list -c ~/.config/websearch/config.yaml
+./websearch-mcp-cli sitefetch add example.org "TLS handshake timeout" -c ~/.config/websearch/config.yaml
+./websearch-mcp-cli sitefetch import no-proxy-hosts.txt -c ~/.config/websearch/config.yaml
+./websearch-mcp-cli sitefetch remove example.org -c ~/.config/websearch/config.yaml
+```
+
+`import` accepts one host per line (optionally followed by a reason; lines starting with `#` are comments) or a `{"version":1,"hosts":[...]}` JSON file. `-c` may appear before or after `sitefetch`.
+
 ---
 
 ## Full Configuration
@@ -415,6 +428,12 @@ cleanfetch:
   auto_proxy: true          # Native cleanfetch/PDF fetches follow the global proxy (including system-proxy detection), default true; false = force direct
   max_retries: 1            # Max retries (upstream retries 429/502/503 and transport errors), default 1
 
+# No-proxy blocklist for site-specific fetches (empty by default; hits keep the search snippet)
+sitefetch:
+  blocklist_file: data/sitefetch_no_proxy.json  # JSON file; relative paths resolve against the config dir
+  no_proxy_hosts: []        # Applies in direct mode; supports example.com / *.example.com
+  failure_ttl_min: 30       # TTL for transient failures when a proxy is available; direct failures persist
+
 # PDF parser (disabled by default, independent of cleanfetch)
 # MinerU AI enhancement (optional): with Token uses Standard API (remote URL, ≤200MB/600 pages), without Token uses Agent API (local file, ≤10MB/20 pages)
 # Get Token: https://mineru.net/apiManage | Env: MINERU_TOKEN
@@ -441,6 +460,8 @@ pdf_parser:
 # Search result filtering and output format (optional)
 # smartsearch:
 #   max_size: 10          # Global max results (truncated by score), 0 = unlimited
+#   fetch_top_n: 0        # Server-side default body-fetch count (applies when the agent omits fetch_top_n), 0 = no fetch, 1-5 = fetch top N
+#   fetch_top_n_timeout_sec: 20 # Total body-fetch budget in seconds (default 20); keeps snippets on timeout, always capped by the parent ctx
 #   show_meta: true       # Show engine source and relevance score in output (default true)
 #   enhance: true         # Local scoring enhancement (RRF fusion + lexical alignment + domain quality + boosts + threshold), default true
 #   primary_source_boost: true # Official primary-source boost for data/statistics intents (FirstData-style authority tiers), default true
@@ -764,6 +785,9 @@ dashboard:
 | `cleanfetch.use_system_proxy` | false | Auto-use system proxy (env vars + Windows registry) |
 | `cleanfetch.auto_proxy` | true | Native cleanfetch/PDF fetches follow the global proxy; false = force direct (independent of the API-provider `proxy.api_providers` switch) |
 | `cleanfetch.max_retries` | 1 | Upstream retries for 429/502/503 and transport errors; a failed page enters the fallback chain after about 2s |
+| `sitefetch.blocklist_file` | `data/sitefetch_no_proxy.json` | No-proxy host blocklist JSON; relative paths resolve against the config directory |
+| `sitefetch.no_proxy_hosts` | `[]` | Initial hosts active at startup, supporting `example.com` / `*.example.com`; matches `direct` mode only |
+| `sitefetch.failure_ttl_min` | 30 | TTL (minutes) for transient negative cache entries when a proxy is available; `direct` failures persist without time-based expiry |
 | `pdf_parser.enabled` | false | Independent of cleanfetch |
 | `pdf_parser.max_pages` | 20 | Max pages parsed per call when pages is omitted; a single pages range is capped at 1000 pages wide |
 | `pdf_parser.mineru_model` | pipeline | pipeline / vlm |
@@ -789,6 +813,7 @@ dashboard:
 | `pdf_parser.pdfium.mode` | fallback | fallback=try PDFium once after the built-in parser fails; primary=PDFium first (experimental), then the built-in parser |
 | `smartsearch.show_meta` | true | Show engine source and relevance score in output |
 | `smartsearch.fetch_top_n` | 0 | Server-side default body-fetch count (applies when the agent omits `fetch_top_n`); default 0 = no fetch (same as before), 1-5 = one search returns full text (API engines use the fast path, web engines fetch internally) |
+| `smartsearch.fetch_top_n_timeout_sec` | 20 | Total body-fetch budget in seconds for `fetch_top_n`; keeps snippets on timeout and is always capped by the parent ctx. Lower = faster return, higher = more time for slow sites |
 | `smartsearch.enhance` | true | Local scoring enhancement |
 | `smartsearch.primary_source_boost` | true | Official primary-source boost for data/statistics intents (FirstData-style authority tiers: `.gov`/`.gov.cn`, World Bank, IMF, etc.); false disables this branch |
 | `smartsearch.relevance_threshold` | 0.05 | Relevance threshold after enhancement |
