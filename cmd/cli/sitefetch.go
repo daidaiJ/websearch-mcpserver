@@ -12,7 +12,7 @@ import (
 )
 
 func printSitefetchUsage() {
-	fmt.Fprintln(os.Stderr, i18n.T("cli.sitefetch.usage"))
+	_, _ = fmt.Fprintln(os.Stderr, i18n.T("cli.sitefetch.usage"))
 }
 
 // runSitefetch manages the persistent no-proxy blocklist used by fetch_top_n.
@@ -20,7 +20,7 @@ func runSitefetch(args []string, configPath string) int {
 	args, configPath = extractSitefetchConfigArg(args, configPath)
 	conf, err := config.LoadOrDefault(configPath)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, i18n.T("cli.check.config_load_error", "Err", err))
+		_, _ = fmt.Fprintln(os.Stderr, i18n.T("cli.check.config_load_error", "Err", err))
 		return 1
 	}
 	path := config.ResolvePath(conf.SiteFetch.BlocklistFile)
@@ -28,7 +28,7 @@ func runSitefetch(args []string, configPath string) int {
 	if err := sitefetch.Configure(path, conf.SiteFetch.NoProxyHosts, ttl, func() string {
 		return conf.Proxy.GetProxyEndpoint()
 	}); err != nil {
-		fmt.Fprintln(os.Stderr, i18n.T("cli.sitefetch.error", "Err", err))
+		_, _ = fmt.Fprintln(os.Stderr, i18n.T("cli.sitefetch.error", "Err", err))
 		return 1
 	}
 
@@ -40,16 +40,16 @@ func runSitefetch(args []string, configPath string) int {
 	case "list":
 		entries := sitefetch.List()
 		if len(entries) == 0 {
-			fmt.Fprintln(os.Stdout, i18n.T("cli.sitefetch.empty"))
+			_, _ = fmt.Fprintln(os.Stdout, i18n.T("cli.sitefetch.empty"))
 			return 0
 		}
-		fmt.Fprintln(os.Stdout, i18n.T("cli.sitefetch.list_header"))
+		_, _ = fmt.Fprintln(os.Stdout, i18n.T("cli.sitefetch.list_header"))
 		for _, entry := range entries {
 			expires := "-"
 			if entry.ExpiresAt != nil {
 				expires = entry.ExpiresAt.Format(time.RFC3339)
 			}
-			fmt.Fprintf(os.Stdout, "%-32s %-8s %-14s %-25s %s\n", entry.Host, entry.Source, entry.ProxyState, expires, entry.Reason)
+			_, _ = fmt.Fprintf(os.Stdout, "%-32s %-8s %-14s %-25s %s\n", entry.Host, entry.Source, entry.ProxyState, expires, entry.Reason)
 		}
 		return 0
 	case "add":
@@ -60,10 +60,10 @@ func runSitefetch(args []string, configPath string) int {
 		host := args[1]
 		reason := strings.TrimSpace(strings.Join(args[2:], " "))
 		if err := sitefetch.Add(host, reason); err != nil {
-			fmt.Fprintln(os.Stderr, i18n.T("cli.sitefetch.error", "Err", err))
+			_, _ = fmt.Fprintln(os.Stderr, i18n.T("cli.sitefetch.error", "Err", err))
 			return 1
 		}
-		fmt.Fprintln(os.Stdout, i18n.T("cli.sitefetch.added", "Host", host))
+		_, _ = fmt.Fprintln(os.Stdout, i18n.T("cli.sitefetch.added", "Host", host))
 		return 0
 	case "remove":
 		if len(args) < 2 {
@@ -71,10 +71,10 @@ func runSitefetch(args []string, configPath string) int {
 			return 2
 		}
 		if err := sitefetch.Remove(args[1]); err != nil {
-			fmt.Fprintln(os.Stderr, i18n.T("cli.sitefetch.error", "Err", err))
+			_, _ = fmt.Fprintln(os.Stderr, i18n.T("cli.sitefetch.error", "Err", err))
 			return 1
 		}
-		fmt.Fprintln(os.Stdout, i18n.T("cli.sitefetch.removed", "Host", args[1]))
+		_, _ = fmt.Fprintln(os.Stdout, i18n.T("cli.sitefetch.removed", "Host", args[1]))
 		return 0
 	case "import":
 		if len(args) < 2 {
@@ -83,16 +83,16 @@ func runSitefetch(args []string, configPath string) int {
 		}
 		f, err := os.Open(args[1])
 		if err != nil {
-			fmt.Fprintln(os.Stderr, i18n.T("cli.sitefetch.error", "Err", err))
+			_, _ = fmt.Fprintln(os.Stderr, i18n.T("cli.sitefetch.error", "Err", err))
 			return 1
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		n, err := sitefetch.Import(f)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, i18n.T("cli.sitefetch.error", "Err", err))
+			_, _ = fmt.Fprintln(os.Stderr, i18n.T("cli.sitefetch.error", "Err", err))
 			return 1
 		}
-		fmt.Fprintln(os.Stdout, i18n.T("cli.sitefetch.imported", "Count", n))
+		_, _ = fmt.Fprintln(os.Stdout, i18n.T("cli.sitefetch.imported", "Count", n))
 		return 0
 	default:
 		printSitefetchUsage()
