@@ -614,6 +614,70 @@ func TestHubFetchTotalTimeout(t *testing.T) {
 	}
 }
 
+func TestFetchFanout(t *testing.T) {
+	for _, tc := range []struct {
+		n, want int
+	}{
+		{0, 0}, {1, 1}, {2, 1}, {3, 2}, {4, 2}, {5, 3},
+	} {
+		if got := fetchFanout(tc.n); got != tc.want {
+			t.Fatalf("fetchFanout(%d) = %d, want %d", tc.n, got, tc.want)
+		}
+	}
+}
+
+type fanoutCaller struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (f *fanoutCaller) Call(ctx context.Context, s *server, _ string, _ map[string]any, _ time.Duration, _ string) (toolResult, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, s.name)
+	f.mu.Unlock()
+	switch s.name {
+	case "parallel":
+		<-ctx.Done()
+		return toolResult{}, ctx.Err()
+	case "exa":
+		time.Sleep(20 * time.Millisecond)
+		return exaResult("E", "https://example.com/e"), nil
+	default:
+		return toolResult{}, errors.New("fan-out should not reach this backend")
+	}
+}
+
+// TestHubFetchFansOutHalfTheProviders 三个候选扇出两路：parallel 卡住时 exa
+// 并发启动并先返回，firecrawl 不必再发；旧串行实现会等 parallel 吃满预算。
+func TestHubFetchFansOutHalfTheProviders(t *testing.T) {
+	caller := &fanoutCaller{}
+	h, err := newHub(testConfig("parallel", "exa", "firecrawl"), testProxy, caller, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	text, err := h.Fetch(context.Background(), "https://example.com")
+	elapsed := time.Since(started)
+	if err != nil || text == "" {
+		t.Fatalf("text=%q err=%v", text, err)
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("slow primary held the fetch for %v", elapsed)
+	}
+	caller.mu.Lock()
+	defer caller.mu.Unlock()
+	if len(caller.calls) != 2 {
+		t.Fatalf("calls = %+v, want parallel+exa only", caller.calls)
+	}
+	seen := map[string]bool{}
+	for _, name := range caller.calls {
+		seen[name] = true
+	}
+	if !seen["parallel"] || !seen["exa"] || seen["firecrawl"] {
+		t.Fatalf("calls = %+v, want parallel+exa only", caller.calls)
+	}
+}
+
 func anysearchToolResult() toolResult {
 	return toolResult{Text: "### AnySearch\n- **URL**: https://example.com/any\n\nbody"}
 }

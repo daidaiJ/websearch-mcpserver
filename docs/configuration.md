@@ -416,7 +416,7 @@ cleanfetch:
   max_inline_lines: 100     # 超过此行数存文件
   max_inline_chars: 0       # 超过此字符数存文件，0=不限
   timeout_sec: 30           # 单个 URL 整条抓取链预算（秒），默认 30；其中预留 1s 收尾
-  total_timeout_sec: 30     # 整个 cleanfetch 调用的总预算（秒），默认 30；批量时覆盖所有 URL
+  total_timeout_sec: 20     # 整个 cleanfetch 调用的总预算（秒），默认 20；批量时覆盖所有 URL
   max_fetch_size_mb: 10     # HEAD 预检最大文件大小（MB），超过拒绝抓取（默认 10）；也是 fetch_top_n 单条正文字节上限
   use_system_proxy: false   # 自动使用系统代理（环境变量+注册表），默认 false
   auto_proxy: true          # 原生 cleanfetch/PDF 抓取自动跟随全局代理（含系统代理检测），默认 true；false = 强制直连
@@ -545,6 +545,7 @@ pdf_parser:
 #   max_results: 10
 #   max_fetch_chars: 200000 # 单页正文最大字符数，超出截断
 #   fetch_mode: off         # off（默认）/ fallback / prefer
+#   fetch_fanout: 0         # hub 抓取并发宽度：0=候选数一半向上取整（默认），1=串行，N=最多 N 路
 #   rotation_engines: []    # 加入主轮转池的本地引擎（MCP 之后轮转），如 [so360]；分摊 MCP 限流
 #   fallback_engines: [bing, so360]  # 主轮转失败后的降级链（未启用自动跳过）；[] = 不降级，最终仍回退 Bing
 #   servers:                # 省略 = parallel → anysearch → exa → firecrawl
@@ -772,7 +773,7 @@ dashboard:
 | `cleanfetch.file_ttl_hours` | 24 | |
 | `cleanfetch.max_inline_lines` | 100 | |
 | `cleanfetch.timeout_sec` | 30 | 单个 URL 整条抓取链的预算：HEAD 预检 + 本地 webfetch/Jina + 远端 fallback 共享同一 deadline；其中预留 1 秒给收尾 |
-| `cleanfetch.total_timeout_sec` | 30 | 整个 cleanfetch 调用的总预算；覆盖本地 webfetch/Jina、mcphub 与供应商 fallback 链，超时后返回已完成的链路 |
+| `cleanfetch.total_timeout_sec` | 20 | 整个 cleanfetch 调用的总预算；每条 URL 独立预算并并发执行，整批墙钟由最慢一条决定，超时后返回已完成的链路 |
 | `trace_dump.enabled` | false | 按工具调用写 span 链路文件；开启后按 `max_size_mb` / `max_backups` / `max_age_days` 轮转 |
 | `trace_dump.dir` | `<cache dir>/traces` | trace 链路输出目录 |
 | `trace_dump.file_name` | trace.log | trace 文件名 |

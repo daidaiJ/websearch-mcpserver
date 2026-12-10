@@ -1,7 +1,9 @@
 package mcphub
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -120,6 +122,50 @@ func TestMCPCallerFallsBackWithoutClientUserAgent(t *testing.T) {
 		if ua != defaultUserAgent {
 			t.Fatalf("upstream User-Agent = %q, want default", ua)
 		}
+	}
+}
+
+// TestMCPCallerCancellationWaitsForSDKNotify documents why a context deadline
+// alone is not a wall-clock budget: after ctx expires the SDK synchronously
+// posts notifications/cancelled and waits for that request (up to 5s) before
+// CallTool returns. trace.Within exists to keep the tool handler from joining
+// that wait.
+func TestMCPCallerCancellationWaitsForSDKNotify(t *testing.T) {
+	mcpSrv := mcp.NewServer(&mcp.Implementation{Name: "slow-test", Version: "1"}, nil)
+	mcp.AddTool(mcpSrv, &mcp.Tool{Name: "slow", Description: "blocks until cancelled"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+		time.Sleep(time.Second)
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "late"}}}, nil, nil
+	})
+	base := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpSrv }, nil)
+	const notifyDelay = 300 * time.Millisecond
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			body, err := io.ReadAll(r.Body)
+			if err == nil {
+				r.Body = io.NopCloser(bytes.NewReader(body))
+				if bytes.Contains(body, []byte(`"notifications/cancelled"`)) {
+					time.Sleep(notifyDelay)
+				}
+			}
+		}
+		base.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	_, err := (&mcpCaller{base: http.DefaultTransport}).Call(ctx,
+		&server{name: "slow", url: srv.URL}, "slow", map[string]any{}, 0, "")
+	elapsed := time.Since(started)
+	if err == nil {
+		t.Fatal("expected cancellation error")
+	}
+	if elapsed < 200*time.Millisecond+notifyDelay/2 {
+		t.Fatalf("Call returned before the cancellation notification: %v", elapsed)
+	}
+	if elapsed > 1500*time.Millisecond {
+		t.Fatalf("unexpectedly long cancellation tail: %v", elapsed)
 	}
 }
 

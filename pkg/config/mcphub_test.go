@@ -67,6 +67,16 @@ func TestMCPHubExplicitServersAndFetchMode(t *testing.T) {
 	}
 }
 
+func TestMCPHubFetchFanout(t *testing.T) {
+	for _, tc := range []struct{ in, want int }{
+		{0, 0}, {-1, 0}, {1, 1}, {3, 3},
+	} {
+		if got := (MCPHubConfig{FetchFanout: tc.in}).GetFetchFanout(); got != tc.want {
+			t.Fatalf("FetchFanout=%d → %d, want %d", tc.in, got, tc.want)
+		}
+	}
+}
+
 func TestMCPHubModeDoesNotNeedAPIKey(t *testing.T) {
 	conf := Config{Mode: ModeMCPHub}
 	if conf.GetMode() != ModeMCPHub {

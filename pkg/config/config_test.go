@@ -822,8 +822,8 @@ func TestCleanFetchTotalTimeout(t *testing.T) {
 		sec  int
 		want time.Duration
 	}{
-		{0, 30 * time.Second},
-		{-1, 30 * time.Second},
+		{0, 20 * time.Second},
+		{-1, 20 * time.Second},
 		{12, 12 * time.Second},
 	}
 	for _, tc := range cases {

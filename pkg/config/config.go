@@ -651,7 +651,7 @@ type CleanFetchConfig struct {
 	MaxInlineLines  int    `mapstructure:"max_inline_lines"`  // 内联返回最大行数（默认 100）
 	MaxInlineChars  int    `mapstructure:"max_inline_chars"`  // 内联返回最大字符数（默认 0 = 不限）
 	TimeoutSec      int    `mapstructure:"timeout_sec"`       // 单个 URL 整条抓取链预算（秒），默认 30
-	TotalTimeoutSec int    `mapstructure:"total_timeout_sec"` // 整个 cleanfetch 调用的总预算（秒），默认 30；覆盖本地与远端 fallback 链
+	TotalTimeoutSec int    `mapstructure:"total_timeout_sec"` // 整个 cleanfetch 调用的总预算（秒），默认 20；每条 URL 独立预算后无需堆到 30
 	MaxFetchSizeMB  int    `mapstructure:"max_fetch_size_mb"` // 最大抓取文件大小（MB），HEAD 预检用，默认 10
 	UseSystemProxy  bool   `mapstructure:"use_system_proxy"`  // 自动使用系统代理（默认 false）
 	AutoProxy       *bool  `mapstructure:"auto_proxy"`        // 原生抓取是否自动跟随全局代理（默认 true）
@@ -689,14 +689,14 @@ func (c CleanFetchConfig) URLTimeout() time.Duration {
 	return 30 * time.Second
 }
 
-// TotalTimeout 返回整个 cleanfetch 调用的总预算，未配置或非正数取默认 30s。
-// 该预算覆盖本地 webfetch/Jina 与远端 mcphub/供应商 fallback 链，避免单次
-// 调用把多个 per-request 超时串起来等满分钟级。
+// TotalTimeout 返回整个 cleanfetch 调用的总预算，未配置或非正数取默认 20s。
+// 每条 URL 各持一份预算并并发执行，批量调用的墙钟由最慢的一条决定；20s
+// 足够覆盖 10s 单条预算加收尾，不再把总预算堆到 30s。
 func (c CleanFetchConfig) TotalTimeout() time.Duration {
 	if c.TotalTimeoutSec > 0 {
 		return time.Duration(c.TotalTimeoutSec) * time.Second
 	}
-	return 30 * time.Second
+	return 20 * time.Second
 }
 
 // TraceDumpConfig controls the rotating per-tool trace log. The normal
@@ -1998,7 +1998,7 @@ func decodeMainConfig(v *viper.Viper) (*Config, error) {
 		conf.CleanFetch.TimeoutSec = 30
 	}
 	if conf.CleanFetch.TotalTimeoutSec <= 0 {
-		conf.CleanFetch.TotalTimeoutSec = 30
+		conf.CleanFetch.TotalTimeoutSec = 20
 	}
 	if conf.CleanFetch.MaxFetchSizeMB <= 0 {
 		conf.CleanFetch.MaxFetchSizeMB = 10

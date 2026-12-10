@@ -2,17 +2,22 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
-## v3.11.6 — 2026-12-10（URL 预算内的收尾预留）
+## v3.11.6 — 2026-12-10（fetch 墙钟边界、hub 扇出与增量交付）
 
-> v3.11.5 把每个 URL 的抓取链收紧到 `timeout_sec` 后，实测 10 秒配置仍得到 10.70 秒：MCP 调用取消后的 teardown 在 deadline 之后继续跑，约 0.7 秒。本版在每个 URL 的预算内预留 1 秒给收尾，抓取工作实际用 9 秒，观察到的总墙钟回到 10 秒以内。
+> v3.11.5 把每个 URL 的抓取链收紧到 `timeout_sec` 后，实测 10 秒配置仍得到 10.70 秒：MCP SDK 在 context 到期后会同步发送 `notifications/cancelled` 并等待它完成（SDK 给这条通知最多 5 秒），处理函数因此停在 deadline 之后。本版把预算到点变成真正的墙钟边界，并让 hub 候选并发、多条目增量交付。
 
-### 变更
+### 修复
 
-- 单 URL 预算在 `timeout_sec` 内预留 1 秒给 session close、telemetry 与 trace 写入；批量中每个 URL 同样预留。
+- **`trace.Within` 墙钟边界**：单 URL 预算到点时立即返回，取消通知与 session close 留在后台收尾；trace 记录 `host:budget_<n>s/timeout`，被取消的远端 span 保持 `/running`，边界可直接定位。
+- **hub fetch 扇出**：候选供应商按 `ceil(候选数/2)` 并发（3 家 → 2 路），首个合格正文返回并取消其余；某个候选失败立即补位。新增 `mcp_hub.fetch_fanout`（0=自动，1=串行，N=最多 N 路）。
+- **增量交付**：客户端设置 `_meta.progressToken` 时，`fetch_top_n` 先发 search 摘要与 score，批量 `cleanfetch` 先发 URL 清单；每条完成即通过 `notifications/progress`（SSE）交付正文。超过 32KB 的进度正文落盘，进度项带 `file_path` 与 `chars`。
+- **预算收敛**：`cleanfetch.total_timeout_sec` 默认 30 → 20 秒；每条 URL 独立预算并并发执行，整批墙钟由最慢一条决定。生产单 URL 使用 12 秒（11 秒工作窗口）。
 
 ### 升级注意
 
-- 配置键不变；单 URL 的实际抓取窗口为 `timeout_sec - 1` 秒（生产 10 秒 → 9 秒）。需要更长抓取时间时调大 `timeout_sec`。
+- `cleanfetch.total_timeout_sec` 缺省改为 20 秒；需要更长批量窗口时显式调大。
+- 需要部分结果流式交付的客户端要设置进度 token；不设置的客户端仍收到完整结果。
+- 单 URL 的实际抓取窗口为 `timeout_sec - 1` 秒（生产 12 秒 → 11 秒）。需要更长抓取时间时调大 `timeout_sec`。
 
 ## v3.11.5 — 2026-12-10（单个 URL 的整条抓取链预算）
 

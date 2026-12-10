@@ -124,14 +124,19 @@ func cleanFetch(ctx context.Context, req *mcp.CallToolRequest, params *CleanFetc
 	if urlBudget > cleanFetchCleanupReserve {
 		urlBudget -= cleanFetchCleanupReserve
 	}
+	if urlBudget > workBudget {
+		urlBudget = workBudget
+	}
 	// One URL is one budget: HEAD precheck, local fetch and every remote
-	// fallback share it. Per-stage timeouts alone let the chain sum. The
-	// reserve keeps the observed wall clock inside timeout_sec even when the
-	// MCP call's cancellation teardown runs after the deadline.
+	// fallback share it. Per-stage timeouts alone let the chain sum. Within
+	// returns at the deadline even while a canceled upstream call is still
+	// unwinding (the MCP SDK sends a cancellation notification after the
+	// deadline), so the wall clock stays inside timeout_sec.
 	fetchOne := func(rawURL string) (string, error) {
-		urlCtx, cancel := context.WithTimeout(ctx, urlBudget)
-		defer cancel()
-		return fetchCleanPageWithAdmission(urlCtx, rawURL)
+		urlCtx := trace.WithLabel(ctx, fetchHostLabel(rawURL))
+		return trace.Within(urlCtx, urlBudget, func(fetchCtx context.Context) (string, error) {
+			return fetchCleanPageWithAdmission(fetchCtx, rawURL)
+		})
 	}
 
 	if len(urls) == 1 {
@@ -141,6 +146,13 @@ func cleanFetch(ctx context.Context, req *mcp.CallToolRequest, params *CleanFetc
 		}
 		return textResult(text), nil, nil
 	}
+
+	notifier := newProgressNotifier(req, len(urls))
+	pending := make([]progressItem, len(urls))
+	for i, u := range urls {
+		pending[i] = progressItem{Index: i + 1, URL: u, Status: "pending"}
+	}
+	notifier.list(ctx, "urls", pending)
 
 	type batchItem struct {
 		text string
@@ -154,6 +166,7 @@ func cleanFetch(ctx context.Context, req *mcp.CallToolRequest, params *CleanFetc
 			defer wg.Done()
 			text, err := fetchOne(u)
 			items[i] = batchItem{text: text, err: err}
+			notifier.item(ctx, cleanFetchProgressItem(i, u, text, err))
 		}(i, u)
 	}
 	wg.Wait()

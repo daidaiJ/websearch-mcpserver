@@ -423,7 +423,7 @@ cleanfetch:
   max_inline_lines: 100     # Lines above this threshold stored to file
   max_inline_chars: 0       # Chars above this threshold stored to file, 0=unlimited
   timeout_sec: 30           # Budget for one URL's whole fetch chain (seconds), default 30; 1s reserved for cleanup
-  total_timeout_sec: 30     # Total budget for one cleanfetch call (seconds), default 30; covers every URL in a batch
+  total_timeout_sec: 20     # Total budget for one cleanfetch call (seconds), default 20; covers every URL in a batch
   max_fetch_size_mb: 10     # HEAD pre-check max file size (MB), reject above (default 10); also the per-result byte cap for fetch_top_n
   use_system_proxy: false   # Auto-use system proxy (env vars + Windows registry), default false
   auto_proxy: true          # Native cleanfetch/PDF fetches follow the global proxy (including system-proxy detection), default true; false = force direct
@@ -540,6 +540,7 @@ pdf_parser:
 #   max_results: 10
 #   max_fetch_chars: 200000 # truncate a single page beyond this many characters
 #   fetch_mode: off         # off (default) / fallback / prefer
+#   fetch_fanout: 0         # hub fetch concurrency: 0 = half the candidates rounded up (default), 1 = serial, N = at most N
 #   rotation_engines: []    # local engines in the main rotation (after MCP), e.g. [so360]
 #   fallback_engines: [bing, so360]  # after rotation (unavailable engines are skipped); [] disables local fallback (Bing still applies)
 #   servers:                # omit for parallel → anysearch → exa → firecrawl
@@ -782,7 +783,7 @@ dashboard:
 | `cleanfetch.file_ttl_hours` | 24 | |
 | `cleanfetch.max_inline_lines` | 100 | |
 | `cleanfetch.timeout_sec` | 30 | Budget for one URL's whole fetch chain: HEAD precheck, local webfetch/Jina and every remote fallback share one deadline; 1 second is reserved for cleanup |
-| `cleanfetch.total_timeout_sec` | 30 | Total budget for one cleanfetch call; covers local webfetch/Jina, mcphub and provider fallback chains, and returns the completed chain on timeout |
+| `cleanfetch.total_timeout_sec` | 20 | Total budget for one cleanfetch call; each URL has its own budget and runs concurrently, so the batch wall clock is set by the slowest URL |
 | `trace_dump.enabled` | false | Write a per-tool-call span chain file; rotated by `max_size_mb` / `max_backups` / `max_age_days` |
 | `trace_dump.dir` | `<cache dir>/traces` | Trace output directory |
 | `trace_dump.file_name` | trace.log | Trace file name |

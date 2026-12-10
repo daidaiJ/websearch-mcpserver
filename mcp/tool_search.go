@@ -166,7 +166,7 @@ func doWebSearch(ctx context.Context, req *mcp.CallToolRequest, query, intent st
 				if parseErr == nil && !hasTransientResultFiles(results) {
 					cacheHit = true
 					resultCount = len(results)
-					results = enrichFetchedTopN(ctx, results, n)
+					results = enrichFetchedTopN(ctx, req, results, n)
 					results = applyContentBudget(results, opts.maxContentChars)
 					// 缓存命中不带诊断：失败清单不写入缓存（与学术搜索同策略）
 					return finishWebSearch(ctx, req, query, intent, cacheQuery, results, nil, 0, cacheProvenance(rec.CreatedAt), requestCache)
@@ -257,7 +257,7 @@ func doWebSearch(ctx context.Context, req *mcp.CallToolRequest, query, intent st
 		return nil, nil, fmt.Errorf("%s", msg)
 	}
 
-	results = enrichFetchedTopN(ctx, results, n)
+	results = enrichFetchedTopN(ctx, req, results, n)
 	results = applyContentBudget(results, opts.maxContentChars)
 	resultCount = len(results)
 	return finishWebSearch(ctx, req, query, intent, cacheQuery, results, responseDiagnostics(diag, haveDiag), cacheTTLForMonths(timeRangeMonths), provenance{retrievedAt: time.Now()}, requestCache)
@@ -518,6 +518,16 @@ type pageContent struct {
 
 type pageFetcher func(ctx context.Context, rawURL string) (pageContent, error)
 
+// fetchUpdate reports one completed top-n item. The result is the final
+// enriched entry, so progress consumers see the same score and body as the
+// tool result.
+type fetchUpdate struct {
+	Index  int
+	Result search.SearchResult
+	OK     bool
+	Err    error
+}
+
 // minContentLenForFetch 结果已有足量正文（如 Tavily raw_content / Exa text）时
 // 跳过二次抓取：fetch_top_n 只补 HTML 引擎摘要条目的正文。
 const minContentLenForFetch = 1000
@@ -529,7 +539,7 @@ func applyFetchOutcome(out []search.SearchResult, index int, content string, sav
 	out[index].Content, out[index].ContentSaved = content, saved
 }
 
-func enrichTopN(ctx context.Context, results []search.SearchResult, n int, fetch pageFetcher) []search.SearchResult {
+func enrichTopN(ctx context.Context, results []search.SearchResult, n int, fetch pageFetcher, report func(fetchUpdate)) []search.SearchResult {
 	if n <= 0 || fetch == nil || len(results) == 0 {
 		return results
 	}
@@ -545,6 +555,8 @@ func enrichTopN(ctx context.Context, results []search.SearchResult, n int, fetch
 		content      string
 		contentSaved bool
 		changed      bool
+		ok           bool
+		err          error
 	}
 	// Buffered so a goroutine can finish after the caller has already returned
 	// on the budget deadline. The result is dropped, not blocked on.
@@ -586,13 +598,14 @@ func enrichTopN(ctx context.Context, results []search.SearchResult, n int, fetch
 				} else {
 					res.content = annotateFetchFailure(out[i].Content, err)
 				}
-				res.changed = true
+				res.changed, res.err = true, err
 				return
 			}
 			if strings.TrimSpace(body.text) == "" {
+				emptyErr := errors.New(i18n.T("tool.search.page_empty_maybe_antibot"))
 				log.WarnT("log.mcp.fetch_top_n_fetch_returned_no", "u", u)
-				res.content = annotateFetchFailure(out[i].Content, errors.New(i18n.T("tool.search.page_empty_maybe_antibot")))
-				res.changed = true
+				res.content = annotateFetchFailure(out[i].Content, emptyErr)
+				res.changed, res.err = true, emptyErr
 				return
 			}
 			if !body.savedToFile {
@@ -600,6 +613,7 @@ func enrichTopN(ctx context.Context, results []search.SearchResult, n int, fetch
 					log.WarnT("log.mcp.fetch_top_n_low_quality", "u", u, "kind", quality.Kind(), "visible_chars", quality.VisibleChars)
 					res.content = annotateLowQuality(out[i].Content)
 					res.changed = true
+					res.err = errors.New(quality.Kind().Message())
 					return
 				}
 			}
@@ -608,21 +622,28 @@ func enrichTopN(ctx context.Context, results []search.SearchResult, n int, fetch
 				text = i18n.T("tool.cleanfetch.final_url", "URL", body.sourceURL) + "\n\n" + text
 			}
 			res.content, res.contentSaved, res.changed = text, body.savedToFile, true
+			res.ok = true
 		}(i, u)
 	}
 	done := make(chan struct{})
 	go func() { wg.Wait(); close(done) }()
+	apply := func(res fetchOutcome) {
+		applyFetchOutcome(out, res.index, res.content, res.contentSaved, res.changed)
+		if report != nil && res.changed {
+			report(fetchUpdate{Index: res.index, Result: out[res.index], OK: res.ok, Err: res.err})
+		}
+	}
 	for {
 		select {
 		case res := <-outcomes:
-			applyFetchOutcome(out, res.index, res.content, res.contentSaved, res.changed)
+			apply(res)
 		case <-done:
 			// Drain outcomes that completed before the closer; the buffer holds
 			// at most one entry per launched goroutine.
 			for {
 				select {
 				case res := <-outcomes:
-					applyFetchOutcome(out, res.index, res.content, res.contentSaved, res.changed)
+					apply(res)
 				default:
 					return out
 				}
@@ -631,7 +652,7 @@ func enrichTopN(ctx context.Context, results []search.SearchResult, n int, fetch
 			for {
 				select {
 				case res := <-outcomes:
-					applyFetchOutcome(out, res.index, res.content, res.contentSaved, res.changed)
+					apply(res)
 				default:
 					log.WarnT("log.mcp.fetch_top_n_budget_exhausted", "elapsed", time.Since(started).Round(time.Millisecond), "n", n)
 					return out
@@ -767,7 +788,7 @@ func truncateFetchContent(body string) string {
 	return body[:limit] + "\n\n" + i18n.T("tool.search.body_truncated")
 }
 
-func enrichFetchedTopN(ctx context.Context, results []search.SearchResult, n int) []search.SearchResult {
+func enrichFetchedTopN(ctx context.Context, req *mcp.CallToolRequest, results []search.SearchResult, n int) []search.SearchResult {
 	if n <= 0 {
 		return results
 	}
@@ -775,7 +796,16 @@ func enrichFetchedTopN(ctx context.Context, results []search.SearchResult, n int
 	defer cancel()
 	end := trace.Begin(ctx, "fetch_top_n")
 	defer func() { end(fetchCtx.Err()) }()
-	return enrichTopN(fetchCtx, results, n, fetchPageContent)
+
+	limit := n
+	if limit > len(results) {
+		limit = len(results)
+	}
+	notifier := newProgressNotifier(req, limit)
+	notifier.list(ctx, "search", searchProgressItems(results, limit))
+	return enrichTopN(fetchCtx, results, n, fetchPageContent, func(u fetchUpdate) {
+		notifier.item(ctx, fetchProgressItem(u.Index, u.Result, u.OK, u.Err))
+	})
 }
 
 // HybridSearchImpl 已在 SearchRaw 内处理，此函数仅用于单引擎模式。

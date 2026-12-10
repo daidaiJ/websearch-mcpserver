@@ -2,17 +2,22 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
-## v3.11.6 — 2026-12-10 (cleanup reserve inside the URL budget)
+## v3.11.6 — 2026-12-10 (fetch wall-clock boundary, hub fan-out and incremental delivery)
 
-> v3.11.5 tightened each URL's fetch chain to `timeout_sec`, but a 10-second config still measured 10.70 seconds: the MCP call's cancellation teardown kept running after the deadline for about 0.7 seconds. This release reserves one second inside each URL budget for cleanup, so fetching uses 9 seconds and the observed wall clock stays within 10.
+> v3.11.5 tightened each URL's fetch chain to `timeout_sec`, but a 10-second config still measured 10.70 seconds: after the context deadline the MCP SDK synchronously sends `notifications/cancelled` and waits for it (the SDK allows up to 5 seconds), so the handler returned after the deadline. This release makes the deadline a real wall-clock boundary, races the hub candidates, and delivers multi-item results incrementally.
 
-### Changed
+### Fixes
 
-- The single-URL budget reserves one second of `timeout_sec` for session close, telemetry and the trace write; every URL in a batch does the same.
+- **`trace.Within` wall-clock boundary**: one URL returns the moment its budget expires; the cancellation notification and session close unwind in the background. The trace writes `host:budget_<n>s/timeout` and leaves the canceled remote span `/running`, so the boundary is explicit.
+- **Hub fetch fan-out**: candidates run `ceil(candidates/2)` at a time (three providers → two lanes); the first usable body wins and the rest are canceled, with a failed lane refilled immediately. New `mcp_hub.fetch_fanout` (0 = auto, 1 = serial, N = cap).
+- **Incremental delivery**: when the client sets `_meta.progressToken`, `fetch_top_n` first publishes the search snippets and scores, and batch `cleanfetch` publishes the URL list; each completed item is delivered over `notifications/progress` (SSE) as it arrives. Progress bodies above 32KB are written to a file and the item carries `file_path` and `chars`.
+- **Budget tightening**: `cleanfetch.total_timeout_sec` now defaults to 20 seconds (was 30); each URL keeps its own budget and runs concurrently, so the batch wall clock is set by the slowest URL. Production uses 12 seconds per URL (11-second work window).
 
 ### Upgrade notes
 
-- The key is unchanged; the actual fetch window for one URL is `timeout_sec - 1` seconds (10 → 9 in production). Raise `timeout_sec` if more fetch time is needed.
+- `cleanfetch.total_timeout_sec` now defaults to 20 seconds; raise it explicitly for longer batch windows.
+- Clients that want partial results must set a progress token; clients that ignore notifications still receive the complete result.
+- One URL's actual fetch window is `timeout_sec - 1` seconds (production 12 → 11). Raise `timeout_sec` when a site needs more time.
 
 ## v3.11.5 — 2026-12-10 (one budget for one URL's whole fetch chain)
 

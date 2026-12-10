@@ -320,7 +320,7 @@ func TestEnrichTopN_ReturnsOnBudgetDeadline(t *testing.T) {
 		return pageContent{}, ctx.Err()
 	}
 	started := time.Now()
-	out := enrichTopN(ctx, in, 1, fetch)
+	out := enrichTopN(ctx, in, 1, fetch, nil)
 	if elapsed := time.Since(started); elapsed > time.Second {
 		t.Fatalf("enrichTopN waited %v past the 50ms budget", elapsed)
 	}
@@ -334,7 +334,7 @@ func TestEnrichTopN_NoProxyBlockedKeepsSnippet(t *testing.T) {
 	fetch := func(_ context.Context, _ string) (pageContent, error) {
 		return pageContent{}, fmt.Errorf("%w: TLS handshake timeout", sitefetch.ErrNoProxyBlocked)
 	}
-	out := enrichTopN(context.Background(), in, 1, fetch)
+	out := enrichTopN(context.Background(), in, 1, fetch, nil)
 	if out[0].Content != "snip-a" {
 		t.Fatalf("blocked host must keep the raw snippet, got %q", out[0].Content)
 	}
@@ -375,7 +375,7 @@ func TestEnrichTopN_LowQualityKeepsSnippet(t *testing.T) {
 	fetch := func(_ context.Context, rawURL string) (pageContent, error) {
 		return pageContent{text: "# App\n\n[Home](/) [Docs](/docs) [Pricing](/pricing)"}, nil
 	}
-	out := enrichTopN(context.Background(), in, 1, fetch)
+	out := enrichTopN(context.Background(), in, 1, fetch, nil)
 	if !strings.Contains(out[0].Content, "snip-a") {
 		t.Fatalf("snippet should be kept, got %q", out[0].Content)
 	}
@@ -395,7 +395,7 @@ func TestEnrichTopN_LowQualityErrorKeepsSnippet(t *testing.T) {
 	fetch := func(_ context.Context, rawURL string) (pageContent, error) {
 		return pageContent{}, low
 	}
-	out := enrichTopN(context.Background(), in, 1, fetch)
+	out := enrichTopN(context.Background(), in, 1, fetch, nil)
 	if !strings.Contains(out[0].Content, "snip-a") || !strings.Contains(out[0].Content, "未返回可用正文") {
 		t.Fatalf("low-quality error should keep snippet with a specific warning, got %q", out[0].Content)
 	}
@@ -433,7 +433,7 @@ func TestEnrichTopN(t *testing.T) {
 		}
 		return pageContent{text: "BODY-" + rawURL}, nil
 	}
-	out := enrichTopN(context.Background(), in, 2, fetch)
+	out := enrichTopN(context.Background(), in, 2, fetch, nil)
 	if out[0].Content != "BODY-https://a.example/x" {
 		t.Fatalf("first content = %q", out[0].Content)
 	}
@@ -444,7 +444,7 @@ func TestEnrichTopN(t *testing.T) {
 	if out[2].Content != "snip-c" {
 		t.Fatalf("third should be untouched, got %q", out[2].Content)
 	}
-	n0 := enrichTopN(context.Background(), in, 0, fetch)
+	n0 := enrichTopN(context.Background(), in, 0, fetch, nil)
 	if n0[0].Content != "snip-a" {
 		t.Fatal("n=0 must not fetch")
 	}
@@ -456,7 +456,7 @@ func TestEnrichTopN_SkipsPrivate(t *testing.T) {
 	defer func() { webfetchInst = old }()
 
 	in := []search.SearchResult{{Url: "https://127.0.0.1/x", Content: "snip"}}
-	out := enrichTopN(context.Background(), in, 1, fetchPageContent)
+	out := enrichTopN(context.Background(), in, 1, fetchPageContent, nil)
 	if !strings.Contains(out[0].Content, "snip") || !strings.Contains(out[0].Content, "正文抓取失败") {
 		t.Fatalf("private URL should keep snippet with failure annotation, got %q", out[0].Content)
 	}
@@ -469,7 +469,7 @@ func TestEnrichTopN_AntiBotAnnotated(t *testing.T) {
 	fetch := func(_ context.Context, rawURL string) (pageContent, error) {
 		return pageContent{}, fmt.Errorf("被网站反爬机制拦截(WAF)")
 	}
-	out := enrichTopN(context.Background(), in, 1, fetch)
+	out := enrichTopN(context.Background(), in, 1, fetch, nil)
 	if !strings.Contains(out[0].Content, "反爬防护拦截") {
 		t.Fatalf("anti-bot failure should be explicitly annotated, got %q", out[0].Content)
 	}
@@ -480,7 +480,7 @@ func TestEnrichTopN_FinalURLNotice(t *testing.T) {
 	fetch := func(_ context.Context, _ string) (pageContent, error) {
 		return pageContent{text: "BODY", sourceURL: "https://a.example/final"}, nil
 	}
-	out := enrichTopN(context.Background(), in, 1, fetch)
+	out := enrichTopN(context.Background(), in, 1, fetch, nil)
 	want := i18n.T("tool.cleanfetch.final_url", "URL", "https://a.example/final")
 	if !strings.HasPrefix(out[0].Content, want) || !strings.Contains(out[0].Content, "BODY") {
 		t.Fatalf("final URL notice missing, got %q", out[0].Content)
@@ -496,7 +496,7 @@ func TestEnrichTopN_SkipsLongContent(t *testing.T) {
 		called = true
 		return pageContent{text: "SHOULD-NOT-USE"}, nil
 	}
-	out := enrichTopN(context.Background(), in, 1, fetch)
+	out := enrichTopN(context.Background(), in, 1, fetch, nil)
 	if called {
 		t.Fatal("fetch must not be called when content already long enough")
 	}
@@ -519,7 +519,7 @@ func TestEnrichTopN_SavedToFileNotFailure(t *testing.T) {
 			AgentHint:  "Use read_file to read",
 		}), savedToFile: true}, nil
 	}
-	out := enrichTopN(context.Background(), in, 1, fetch)
+	out := enrichTopN(context.Background(), in, 1, fetch, nil)
 	if strings.Contains(out[0].Content, "正文抓取失败") {
 		t.Fatalf("saved_to_file must not be annotated as failure, got %q", out[0].Content)
 	}

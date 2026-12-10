@@ -208,7 +208,9 @@ docker build -t websearch-mcpserver .
 
 ### 当前版本与未发布改动
 
-- 最新正式发布：`v3.11.6`（`cleanfetch.timeout_sec` 覆盖单个 URL 整条抓取链并在预算内预留 1s 收尾，批量每 URL 一份；`mcp_hub.fetch_timeout_sec` 收紧为整次 hub fetch；session close 限到 200ms；trace 增加 `budget_ms`/`over_ms`/`cleanup` 与 host 前缀）；上一版 `v3.11.5` 落地单 URL 链预算。
+- 最新正式发布：`v3.11.6`（单 URL 预算用 `trace.Within` 在墙钟边界返回，取消通知后台收尾；hub fetch 默认按候选数一半并发，`mcp_hub.fetch_fanout` 可调；多条目 fetch 先发 search/URL 清单，再按完成顺序发进度正文，超 32KB 落盘；`cleanfetch.total_timeout_sec` 默认 20s）；上一版 `v3.11.5` 落地单 URL 链预算。
+- **预算到点必须走 `trace.Within`**：MCP SDK 在 context 取消后会同步发送 `notifications/cancelled` 并最多等 5s，直接等被取消的调用栈会把墙钟拖出预算；`Within` 立即返回并记 `budget_<n>s` 边界。
+- **hub fetch 扇出宽度**：`fetchFanout(n) = ceil(n/2)`（3 家 → 2 路），`mcp_hub.fetch_fanout` 覆盖；改默认值先跑 `TestHubFetchFansOutHalfTheProviders` 与 `TestHubFetchTotalTimeout`。
 - `v3.11.2` 由 `v3.11.1` 之后的修复聚合：补抓预算不再继承网关 120s 死线；`sitefetch` 名单按 `proxy_state` 匹配（direct 失败持久化，代理可用时的瞬时失败走 TTL）；CLI `sitefetch list/add/remove/import`；相对 `blocklist_file` 统一按配置文件目录解析。
 - `v3.11.1` 的功能：CLI `validate` / `doctor`、Firecrawl / You.com 搜索源、LlamaParse CE 第二 PDF OCR 供应商、MCP 不可信内容边界与抓取来源元数据。
 - `v3.11.0` 之前的功能：React 控制中心、外挂 UI / `no_ui`、PR #35 / #36 / #37、额度热路径优化与 go-webfetch v0.3.0。

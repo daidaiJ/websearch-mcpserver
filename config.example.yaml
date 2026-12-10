@@ -455,7 +455,7 @@ cleanfetch:
   max_inline_lines: 100     # 内联返回最大行数，超过则存文件（默认 100）
   max_inline_chars: 0       # 内联返回最大字符数，0=不限（默认 0）
   timeout_sec: 30           # 单个 URL 整条抓取链预算（秒），默认 30；其中预留 1s 收尾
-  total_timeout_sec: 30     # 整个 cleanfetch 调用的总预算（秒），默认 30；覆盖本地 webfetch/Jina 与远端 fallback 链
+  total_timeout_sec: 20     # 整个 cleanfetch 调用的总预算（秒），默认 20；每条 URL 独立预算后无需堆到 30
   max_fetch_size_mb: 10     # HEAD 预检最大文件大小（MB），超过拒绝抓取（默认 10）；也是 fetch_top_n 单条正文字节上限
   use_system_proxy: false   # 自动使用系统代理（环境变量+注册表），默认 false
   auto_proxy: true          # 原生 cleanfetch 自动跟随全局代理（含系统代理检测），默认 true；false = 强制直连
@@ -617,6 +617,7 @@ log:
 #   max_results: 10           # 单次搜索结果上限
 #   max_fetch_chars: 200000   # 单个网页正文最多返回字符数
 #   fetch_mode: off           # off（默认）/ fallback（本地失败后走 MCP）/ prefer（优先 MCP，失败降级本地）
+#   fetch_fanout: 0           # hub 抓取并发宽度：0=候选数一半向上取整（默认），1=串行，N=最多 N 路
 #   rotation_engines: []      # 加入主轮转池的本地引擎（MCP 之后轮转），如 [so360] / [so360, bing]
 #                             # 用于分摊 MCP 匿名限流；提高引擎占比可减少 servers 数量
 #   fallback_engines: [bing, so360]  # 主轮转全部失败后的降级链（未启用自动跳过，so360 默认关闭）

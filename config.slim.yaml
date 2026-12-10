@@ -72,7 +72,7 @@ cache:
 cleanfetch:
   enabled: true
   timeout_sec: 10
-  total_timeout_sec: 30
+  total_timeout_sec: 20
   max_fetch_size_mb: 5
   max_inline_chars: 20000
   auto_proxy: true

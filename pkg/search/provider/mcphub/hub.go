@@ -327,6 +327,7 @@ type Hub struct {
 
 	timeout      time.Duration
 	fetchTimeout time.Duration
+	fetchFanout  int
 	cooldown     time.Duration
 	maxResults   int
 	maxFetch     int
@@ -352,6 +353,7 @@ func newHub(cfg config.MCPHubConfig, resolver proxy.ProxyResolver, caller toolCa
 		strategy:     cfg.GetStrategy(),
 		timeout:      cfg.GetTimeout(),
 		fetchTimeout: cfg.GetFetchTimeout(),
+		fetchFanout:  cfg.GetFetchFanout(),
 		cooldown:     cfg.GetCooldown(),
 		maxResults:   cfg.MaxResults,
 		maxFetch:     cfg.MaxFetchChars,
@@ -581,7 +583,21 @@ func (h *Hub) DiagnosticFetch(ctx context.Context, rawURL string) (string, strin
 	return body, st.backend.Name(), err
 }
 
+// fetchFanout is how many fetch candidates run at once: half the provider
+// count, rounded up. Serial cascade let one slow provider hold the whole URL
+// budget while faster providers waited for a turn; three or four providers now
+// race two at a time, and a free slot is refilled as soon as an attempt fails.
+func fetchFanout(n int) int {
+	if n <= 1 {
+		return n
+	}
+	return (n + 1) / 2
+}
+
 // Fetch 通过托管 MCP 抓取网页正文；本地引擎不参与抓取。
+// The fan-out stays inside the single admission slot held by the caller, so a
+// request issues at most fetchFanout(len(candidates)) upstream calls at once
+// and cannot bypass the outbound gate.
 func (h *Hub) Fetch(ctx context.Context, rawURL string) (string, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -598,33 +614,73 @@ func (h *Hub) Fetch(ctx context.Context, rawURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var errs []string
-	for _, st := range candidates {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		started := time.Now()
-		end := trace.Begin(ctx, "mcphub:"+st.backend.Name())
-		text, err := st.backend.Fetch(ctx, rawURL, h.maxFetch)
-		if err == nil && strings.TrimSpace(text) == "" {
-			err = emptyResultsError()
-		}
-		end(err)
-		if err == nil {
-			st.clearCooldown(true)
-			telemetry.RecordEventContext(ctx, telemetry.Event{Kind: "provider", Provider: st.backend.Name(),
-				Query: rawURL, Success: true, Duration: time.Since(started), ResultCount: 1})
-			return text, nil
-		}
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		h.handleFailure(st, true, err)
-		telemetry.RecordEventContext(ctx, telemetry.Event{Kind: "provider", Provider: st.backend.Name(),
-			Query: rawURL, Success: false, Duration: time.Since(started), Error: err})
-		errs = append(errs, fmt.Sprintf("%s: %v", st.backend.Name(), err))
+
+	type fetchOutcome struct {
+		state   *backendState
+		text    string
+		err     error
+		elapsed time.Duration
 	}
-	return "", errors.New(i18n.T("provider.mcphub.all_fetch_failed", "Errors", strings.Join(errs, "; ")))
+	width := h.fetchFanout
+	if width <= 0 {
+		width = fetchFanout(len(candidates))
+	}
+	if width > len(candidates) {
+		width = len(candidates)
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	outcomes := make(chan fetchOutcome, len(candidates))
+	next, inFlight := 0, 0
+	launch := func() bool {
+		if next >= len(candidates) {
+			return false
+		}
+		st := candidates[next]
+		next++
+		inFlight++
+		go func() {
+			started := time.Now()
+			end := trace.Begin(runCtx, "mcphub:"+st.backend.Name())
+			text, err := st.backend.Fetch(runCtx, rawURL, h.maxFetch)
+			if err == nil && strings.TrimSpace(text) == "" {
+				err = emptyResultsError()
+			}
+			end(err)
+			outcomes <- fetchOutcome{state: st, text: text, err: err, elapsed: time.Since(started)}
+		}()
+		return true
+	}
+	for inFlight < width && launch() {
+	}
+
+	var errs []string
+	for {
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case out := <-outcomes:
+			inFlight--
+			if out.err == nil {
+				out.state.clearCooldown(true)
+				telemetry.RecordEventContext(ctx, telemetry.Event{Kind: "provider", Provider: out.state.backend.Name(),
+					Query: rawURL, Success: true, Duration: out.elapsed, ResultCount: 1})
+				return out.text, nil
+			}
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			h.handleFailure(out.state, true, out.err)
+			telemetry.RecordEventContext(ctx, telemetry.Event{Kind: "provider", Provider: out.state.backend.Name(),
+				Query: rawURL, Success: false, Duration: out.elapsed, Error: out.err})
+			errs = append(errs, fmt.Sprintf("%s: %v", out.state.backend.Name(), out.err))
+			if inFlight == 0 && next >= len(candidates) {
+				return "", errors.New(i18n.T("provider.mcphub.all_fetch_failed", "Errors", strings.Join(errs, "; ")))
+			}
+			for inFlight < width && launch() {
+			}
+		}
+	}
 }
 
 func (h *Hub) startIndex(fetch bool) int {
