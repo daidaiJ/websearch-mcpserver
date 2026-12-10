@@ -2,6 +2,18 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## v3.11.6 — 2026-12-10 (cleanup reserve inside the URL budget)
+
+> v3.11.5 tightened each URL's fetch chain to `timeout_sec`, but a 10-second config still measured 10.70 seconds: the MCP call's cancellation teardown kept running after the deadline for about 0.7 seconds. This release reserves one second inside each URL budget for cleanup, so fetching uses 9 seconds and the observed wall clock stays within 10.
+
+### Changed
+
+- The single-URL budget reserves one second of `timeout_sec` for session close, telemetry and the trace write; every URL in a batch does the same.
+
+### Upgrade notes
+
+- The key is unchanged; the actual fetch window for one URL is `timeout_sec - 1` seconds (10 → 9 in production). Raise `timeout_sec` if more fetch time is needed.
+
 ## v3.11.5 — 2026-12-10 (one budget for one URL's whole fetch chain)
 
 > v3.11.4 bounded the hub at one 10-second fetch, but the remote chain still moved on to TinyFish and other providers after the hub timed out. Two JS-heavy sites still measured 20.99 seconds: every stage had its own timeout, and the chain had no shared deadline. This release makes `cleanfetch.timeout_sec` cover one URL's whole chain (HEAD precheck + local + every remote fallback), with one budget per URL in a batch; `total_timeout_sec` remains the cap for the whole call.

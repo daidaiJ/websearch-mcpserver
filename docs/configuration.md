@@ -415,7 +415,7 @@ cleanfetch:
   file_ttl_hours: 24        # 临时文件保留时长（小时）
   max_inline_lines: 100     # 超过此行数存文件
   max_inline_chars: 0       # 超过此字符数存文件，0=不限
-  timeout_sec: 30           # 单个 URL 整条抓取链预算（秒），默认 30
+  timeout_sec: 30           # 单个 URL 整条抓取链预算（秒），默认 30；其中预留 1s 收尾
   total_timeout_sec: 30     # 整个 cleanfetch 调用的总预算（秒），默认 30；批量时覆盖所有 URL
   max_fetch_size_mb: 10     # HEAD 预检最大文件大小（MB），超过拒绝抓取（默认 10）；也是 fetch_top_n 单条正文字节上限
   use_system_proxy: false   # 自动使用系统代理（环境变量+注册表），默认 false
@@ -771,7 +771,7 @@ dashboard:
 | `cleanfetch.enabled` | false | 仅启用 URL 抓取；工具始终注册，result_ref 正文读取与 `fetch_top_n` 不受限 |
 | `cleanfetch.file_ttl_hours` | 24 | |
 | `cleanfetch.max_inline_lines` | 100 | |
-| `cleanfetch.timeout_sec` | 30 | 单个 URL 整条抓取链的预算：HEAD 预检 + 本地 webfetch/Jina + 远端 fallback 共享同一 deadline |
+| `cleanfetch.timeout_sec` | 30 | 单个 URL 整条抓取链的预算：HEAD 预检 + 本地 webfetch/Jina + 远端 fallback 共享同一 deadline；其中预留 1 秒给收尾 |
 | `cleanfetch.total_timeout_sec` | 30 | 整个 cleanfetch 调用的总预算；覆盖本地 webfetch/Jina、mcphub 与供应商 fallback 链，超时后返回已完成的链路 |
 | `trace_dump.enabled` | false | 按工具调用写 span 链路文件；开启后按 `max_size_mb` / `max_backups` / `max_age_days` 轮转 |
 | `trace_dump.dir` | `<cache dir>/traces` | trace 链路输出目录 |

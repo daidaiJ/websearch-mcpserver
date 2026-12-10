@@ -2,6 +2,18 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## v3.11.6 — 2026-12-10（URL 预算内的收尾预留）
+
+> v3.11.5 把每个 URL 的抓取链收紧到 `timeout_sec` 后，实测 10 秒配置仍得到 10.70 秒：MCP 调用取消后的 teardown 在 deadline 之后继续跑，约 0.7 秒。本版在每个 URL 的预算内预留 1 秒给收尾，抓取工作实际用 9 秒，观察到的总墙钟回到 10 秒以内。
+
+### 变更
+
+- 单 URL 预算在 `timeout_sec` 内预留 1 秒给 session close、telemetry 与 trace 写入；批量中每个 URL 同样预留。
+
+### 升级注意
+
+- 配置键不变；单 URL 的实际抓取窗口为 `timeout_sec - 1` 秒（生产 10 秒 → 9 秒）。需要更长抓取时间时调大 `timeout_sec`。
+
 ## v3.11.5 — 2026-12-10（单个 URL 的整条抓取链预算）
 
 > v3.11.4 把 hub 的 10 秒收紧为整次 fetch 后，远端链仍会在 hub 超时后继续尝试 TinyFish 等供应商。用两个 JS 站点实测仍是 20.99 秒：每段都有自己的超时，整条链没有共享 deadline。本版让 `cleanfetch.timeout_sec` 覆盖单个 URL 的整条链（HEAD 预检 + 本地 + 全部远端 fallback），批量里每个 URL 各持一份，`total_timeout_sec` 仍是整次调用的上限。

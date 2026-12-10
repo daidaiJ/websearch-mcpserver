@@ -121,8 +121,13 @@ func cleanFetch(ctx context.Context, req *mcp.CallToolRequest, params *CleanFetc
 	if urlBudget <= 0 {
 		urlBudget = 30 * time.Second
 	}
+	if urlBudget > cleanFetchCleanupReserve {
+		urlBudget -= cleanFetchCleanupReserve
+	}
 	// One URL is one budget: HEAD precheck, local fetch and every remote
-	// fallback share it. Per-stage timeouts alone let the chain sum.
+	// fallback share it. Per-stage timeouts alone let the chain sum. The
+	// reserve keeps the observed wall clock inside timeout_sec even when the
+	// MCP call's cancellation teardown runs after the deadline.
 	fetchOne := func(rawURL string) (string, error) {
 		urlCtx, cancel := context.WithTimeout(ctx, urlBudget)
 		defer cancel()
