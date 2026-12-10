@@ -72,11 +72,15 @@ cache:
 cleanfetch:
   enabled: true
   timeout_sec: 10
+  total_timeout_sec: 30
   max_fetch_size_mb: 5
   max_inline_chars: 20000
   auto_proxy: true
 
 # 站点特判抓取的 no-proxy 黑名单：direct 状态命中后只返回搜索摘要。
+trace_dump:
+  enabled: false
+
 sitefetch:
   blocklist_file: data/sitefetch_no_proxy.json
   no_proxy_hosts: []

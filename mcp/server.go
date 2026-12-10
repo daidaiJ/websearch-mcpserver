@@ -35,8 +35,12 @@ func NewMCPServer(conf config.Config, opts *mcp.ServerOptions) *mcp.Server {
 		Version: serverVersion, // 与 search://capabilities 的版本同源（入口 main 注入，P1-10 回查对齐）
 	}, opts)
 
+	if err := initTraceDump(conf.TraceDump); err != nil {
+		log.WarnT("log.mcp.trace_dump_init_failed", "err", err)
+	}
 	server.AddReceivingMiddleware(createLoggingMiddleware())
 	server.AddReceivingMiddleware(ClientAttributionMiddleware)
+	server.AddReceivingMiddleware(toolTraceMiddleware())
 	ingressGate, outboundGate := publishAdmissionGates(conf)
 	mem := memguard.Start(memguard.Config{Mode: conf.Memory.Mode, LimitMB: conf.Memory.LimitMB})
 	server.AddReceivingMiddleware(admissionMiddleware(ingressGate, outboundGate, mem))

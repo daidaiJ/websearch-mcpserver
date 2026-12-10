@@ -61,6 +61,7 @@ mcp/ ──► pkg/search（组合根）；pkg/cache  pkg/llm ──► 仅依�
 | `pkg/config` | 全部配置结构体 + Viper 加载 + 环境变量覆盖 | `Load`、各 XxxConfig |
 | `pkg/proxy` | 系统代理检测（注册表/WinHTTP，10s TTL）+ transport 池 | `DetectSystemProxy` |
 | `pkg/daemon` | 引用计数进程管理 | — |
+| `pkg/trace` | 通用请求 span 链路：上下文传递、in-flight 快照、轮转 JSONL dump；MCP 的 `tools/call` 中间件在此之上做工具名与错误归类 | `trace.With/Begin/Snapshot/Dump`、`trace.ConfigureDump` |
 | `pkg/log` / `pkg/xml`(已并入 search/core) | 日志配置 / — | — |
 | `pkg/errcode` | 跨包稳定错误码（timeout / rate_limit / challenge / blocked / access_denied / parse / no_result / network / off_topic） | `CodeOf`、`New`、`Wrap`、`Message` |
 | `bench/quality` | 离线检索质量回放：固定中英 fixture，输出 P@8 / R@8 / MRR@8 并设回归门槛 | `go test ./bench/quality/` |

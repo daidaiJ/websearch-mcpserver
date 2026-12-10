@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -95,17 +96,18 @@ var (
 	// providerFetchers 供应商自带 fetch API 的远端抓取链（TinyFish/Keenable 等），
 	// 排在 mcphub 托管 MCP 之后：托管 MCP 会渲染 JS 页面，供应商 fetch API 只做
 	// 纯 HTTP 抓取，先者的正文质量更高；托管 MCP 不可用/被限流时再级联到它们。
-	providerFetchers     []mcpHubFetcher
-	historyInst          *history.Store
-	academicSearcher     search.AcademicSearcher
-	everythingInst       *everything.Client
-	everythingRoots      []string
-	everythingMaxResults int
-	everythingNoise      map[string]struct{}
-	everythingMinAlign   float64
-	smartSearchConf      config.SmartSearchConfig
-	cleanFetchMaxSizeMB  int
-	pdfMaxPages          int
+	providerFetchers      []mcpHubFetcher
+	historyInst           *history.Store
+	academicSearcher      search.AcademicSearcher
+	everythingInst        *everything.Client
+	everythingRoots       []string
+	everythingMaxResults  int
+	everythingNoise       map[string]struct{}
+	everythingMinAlign    float64
+	smartSearchConf       config.SmartSearchConfig
+	cleanFetchMaxSizeMB   int
+	cleanFetchTotalBudget time.Duration
+	pdfMaxPages           int
 	// MinerU 本地裁切路径的分批与预算参数（0 值语义见 config.PDFParserConfig）。
 	pdfMineruPageLimit  int
 	pdfMineruPageBatch  int
@@ -215,6 +217,42 @@ func webAttemptChain(ctx context.Context, limit int) string {
 	return i18n.T("tool.chain.result_from", "Chain", strings.Join(chain, "→"), "Winner", winner)
 }
 
+// webAttemptChainSpans 与 webAttemptChain 同源，但保留每次尝试的耗时与
+// 成败标记，用于一次调用结束（含超时/客户端取消）时 dump 已执行链路。
+// 只取当前 request ID 的事件，避免并发请求互相污染。
+func webAttemptChainSpans(ctx context.Context, limit int) string {
+	store, requestID := telemetry.Default(), telemetry.RequestID(ctx)
+	if store == nil || requestID == "" {
+		return ""
+	}
+	events, err := store.RequestEvents(requestID)
+	if err != nil {
+		return ""
+	}
+	chain := make([]string, 0, limit)
+	for _, event := range events {
+		if event.Kind != "provider" && event.Kind != telemetry.QuotaSkipEvent {
+			continue
+		}
+		name := event.Provider
+		if name == "" {
+			continue
+		}
+		if event.Kind == telemetry.QuotaSkipEvent {
+			name = i18n.T("tool.chain.skipped", "Provider", name)
+		}
+		span := fmt.Sprintf("%s(%dms)", name, event.DurationMS)
+		if !event.Success {
+			span += "!"
+		}
+		chain = append(chain, span)
+		if len(chain) >= limit {
+			break
+		}
+	}
+	return strings.Join(chain, "→")
+}
+
 func withinCall(occurredAt string, started time.Time) bool {
 	if occurredAt == "" {
 		return true
@@ -228,6 +266,7 @@ func withinCall(occurredAt string, started time.Time) bool {
 
 // CloseRuntimeResources releases the MCP components after HTTP requests have drained.
 func CloseRuntimeResources() error {
+	closeTraceDump()
 	webfetchMu.Lock()
 	fetcher := webfetchInst
 	webfetchInst, webfetchLazyCfg = nil, nil

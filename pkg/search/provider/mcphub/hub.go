@@ -599,7 +599,7 @@ func (h *Hub) Fetch(ctx context.Context, rawURL string) (string, error) {
 		text, err := st.backend.Fetch(ctx, rawURL, h.maxFetch)
 		if err == nil && strings.TrimSpace(text) != "" {
 			st.clearCooldown(true)
-			telemetry.Record(telemetry.Event{Kind: "provider", Provider: st.backend.Name(),
+			telemetry.RecordEventContext(ctx, telemetry.Event{Kind: "provider", Provider: st.backend.Name(),
 				Query: rawURL, Success: true, Duration: time.Since(started), ResultCount: 1})
 			return text, nil
 		}
@@ -610,7 +610,7 @@ func (h *Hub) Fetch(ctx context.Context, rawURL string) (string, error) {
 			return "", ctx.Err()
 		}
 		h.handleFailure(st, true, err)
-		telemetry.Record(telemetry.Event{Kind: "provider", Provider: st.backend.Name(),
+		telemetry.RecordEventContext(ctx, telemetry.Event{Kind: "provider", Provider: st.backend.Name(),
 			Query: rawURL, Success: false, Duration: time.Since(started), Error: err})
 		errs = append(errs, fmt.Sprintf("%s: %v", st.backend.Name(), err))
 	}

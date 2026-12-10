@@ -20,6 +20,7 @@ import (
 	"websearch/pkg/search"
 	searchcore "websearch/pkg/search/core"
 	"websearch/pkg/telemetry"
+	"websearch/pkg/trace"
 )
 
 import (
@@ -181,6 +182,7 @@ func doWebSearch(ctx context.Context, req *mcp.CallToolRequest, query, intent st
 
 	// 优先使用 per-request 诊断入口（并发请求互不覆盖），并下传请求 ctx；
 	// 其次 ctx 入口，最后回退旧接口
+	searchEnd := trace.Begin(ctx, "search")
 	switch searcher := searchapi.(type) {
 	case searchcore.ContextDiagnosticsSearcher:
 		if _, ok := searchapi.(search.SearchTimeRanger); ok {
@@ -214,13 +216,16 @@ func doWebSearch(ctx context.Context, req *mcp.CallToolRequest, query, intent st
 			haveDiag = false // 回退改用单引擎，主编排的诊断不再归属本次响应
 			// 回退也失败时，错误信息带上主引擎失败原因，保证空结果可归因
 			if err != nil {
+				searchEnd(err)
 				return nil, nil, errcode.Message(i18n.T("tool.search.main_engine_also_failed", "Err", err, "MainErr", mainErr), errors.Join(err, mainErr))
 			}
 		}
 		if err != nil {
+			searchEnd(err)
 			return nil, nil, err
 		}
 	}
+	searchEnd(err)
 
 	if engineName == "baidu_api" && len(results) > 0 && results[0].Engine == "baidu_web" {
 		engineName = "baidu_web"
@@ -406,6 +411,8 @@ func finishWebSearch(ctx context.Context, req *mcp.CallToolRequest, query, inten
 	if intent != "" && summarizerInst != nil {
 		var output string
 		var sumErr error
+		sumEnd := trace.Begin(ctx, "summary")
+		defer func() { sumEnd(sumErr) }()
 		if req != nil && req.Session != nil {
 			output, sumErr = streamSummarize(ctx, req, query, intent, results)
 			if sumErr != nil {
@@ -515,16 +522,33 @@ type pageFetcher func(ctx context.Context, rawURL string) (pageContent, error)
 // 跳过二次抓取：fetch_top_n 只补 HTML 引擎摘要条目的正文。
 const minContentLenForFetch = 1000
 
+func applyFetchOutcome(out []search.SearchResult, index int, content string, saved, changed bool) {
+	if !changed {
+		return
+	}
+	out[index].Content, out[index].ContentSaved = content, saved
+}
+
 func enrichTopN(ctx context.Context, results []search.SearchResult, n int, fetch pageFetcher) []search.SearchResult {
 	if n <= 0 || fetch == nil || len(results) == 0 {
 		return results
 	}
+	started := time.Now()
 	if n > len(results) {
 		n = len(results)
 	}
 	out := make([]search.SearchResult, len(results))
 	copy(out, results)
 
+	type fetchOutcome struct {
+		index        int
+		content      string
+		contentSaved bool
+		changed      bool
+	}
+	// Buffered so a goroutine can finish after the caller has already returned
+	// on the budget deadline. The result is dropped, not blocked on.
+	outcomes := make(chan fetchOutcome, n)
 	var wg sync.WaitGroup
 	for i := 0; i < n; i++ {
 		u := strings.TrimSpace(out[i].Url)
@@ -534,6 +558,8 @@ func enrichTopN(ctx context.Context, results []search.SearchResult, n int, fetch
 		wg.Add(1)
 		go func(i int, u string) {
 			defer wg.Done()
+			res := fetchOutcome{index: i}
+			defer func() { outcomes <- res }()
 			if ctx.Err() != nil {
 				return
 			}
@@ -556,21 +582,24 @@ func enrichTopN(ctx context.Context, results []search.SearchResult, n int, fetch
 				}
 				log.WarnT("log.mcp.fetch_top_n_fetch_failed", "u", u, "err", err)
 				if fetchcontent.IsLowQuality(err) {
-					out[i].Content = annotateLowQuality(out[i].Content)
+					res.content = annotateLowQuality(out[i].Content)
 				} else {
-					out[i].Content = annotateFetchFailure(out[i].Content, err)
+					res.content = annotateFetchFailure(out[i].Content, err)
 				}
+				res.changed = true
 				return
 			}
 			if strings.TrimSpace(body.text) == "" {
 				log.WarnT("log.mcp.fetch_top_n_fetch_returned_no", "u", u)
-				out[i].Content = annotateFetchFailure(out[i].Content, errors.New(i18n.T("tool.search.page_empty_maybe_antibot")))
+				res.content = annotateFetchFailure(out[i].Content, errors.New(i18n.T("tool.search.page_empty_maybe_antibot")))
+				res.changed = true
 				return
 			}
 			if !body.savedToFile {
 				if quality := fetchcontent.AssessContent(body.text); quality.LowQuality() {
 					log.WarnT("log.mcp.fetch_top_n_low_quality", "u", u, "kind", quality.Kind(), "visible_chars", quality.VisibleChars)
-					out[i].Content = annotateLowQuality(out[i].Content)
+					res.content = annotateLowQuality(out[i].Content)
+					res.changed = true
 					return
 				}
 			}
@@ -578,11 +607,38 @@ func enrichTopN(ctx context.Context, results []search.SearchResult, n int, fetch
 			if !body.savedToFile && body.sourceURL != "" && body.sourceURL != u {
 				text = i18n.T("tool.cleanfetch.final_url", "URL", body.sourceURL) + "\n\n" + text
 			}
-			out[i].Content, out[i].ContentSaved = text, body.savedToFile
+			res.content, res.contentSaved, res.changed = text, body.savedToFile, true
 		}(i, u)
 	}
-	wg.Wait()
-	return out
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	for {
+		select {
+		case res := <-outcomes:
+			applyFetchOutcome(out, res.index, res.content, res.contentSaved, res.changed)
+		case <-done:
+			// Drain outcomes that completed before the closer; the buffer holds
+			// at most one entry per launched goroutine.
+			for {
+				select {
+				case res := <-outcomes:
+					applyFetchOutcome(out, res.index, res.content, res.contentSaved, res.changed)
+				default:
+					return out
+				}
+			}
+		case <-ctx.Done():
+			for {
+				select {
+				case res := <-outcomes:
+					applyFetchOutcome(out, res.index, res.content, res.contentSaved, res.changed)
+				default:
+					log.WarnT("log.mcp.fetch_top_n_budget_exhausted", "elapsed", time.Since(started).Round(time.Millisecond), "n", n)
+					return out
+				}
+			}
+		}
+	}
 }
 
 // annotateLowQuality 页面只返回导航壳或验证页时保留原摘要，明确提示 agent
@@ -715,6 +771,8 @@ func enrichFetchedTopN(ctx context.Context, results []search.SearchResult, n int
 	if n <= 0 {
 		return results
 	}
+	end := trace.Begin(ctx, "fetch_top_n")
+	defer func() { end(nil) }()
 	fetchCtx, cancel := context.WithTimeout(ctx, smartSearchConf.FetchTopNTimeout())
 	defer cancel()
 	return enrichTopN(fetchCtx, results, n, fetchPageContent)

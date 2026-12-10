@@ -179,7 +179,7 @@ MCP 客户端通过此端点完成协议握手、工具列表获取和工具调�
 
 `pdf_parser` 还接受 `wait_seconds`（0-1800，每任务新解析默认 300 秒）和 `task_ref`（`standard:<task_id>` / `batch:<batch_id>` / `agent:<task_id>`）。续查必须省略 `path/pages`，默认只查询一次；仍处理中返回状态与引用，完成后下载原任务结果，不提交新任务。超时保留最后状态与页进度；轮询间隔从 2 秒退避到最多 30 秒。Token 仍由服务端配置提供，参数不接收凭据。
 
-`cleanfetch` 拒绝仅标题/标准 skip 导航的空壳；允许回退时使用 Jina 正文模式，404/410、安全拦截和取消不回退。动态页面仍可能无法恢复正文，此时返回明确失败，不表示浏览器不可访问。跟随重定向时，正文前会补一行最终地址；`result_ref` 同时记录 `source_url`。
+`cleanfetch` 的单次调用受 `cleanfetch.total_timeout_sec`（默认 30s）总预算约束，覆盖本地 webfetch/Jina 与远端 fallback 链；超时或客户端取消时返回已完成部分，并在日志中输出带耗时的已执行链路。`cleanfetch` 拒绝仅标题/标准 skip 导航的空壳；允许回退时使用 Jina 正文模式，404/410、安全拦截和取消不回退。动态页面仍可能无法恢复正文，此时返回明确失败，不表示浏览器不可访问。跟随重定向时，正文前会补一行最终地址；`result_ref` 同时记录 `source_url`。
 
 四个工具共用统一响应契约（完整说明见 [docs/search.md](search.md#响应行为与可靠性)）：
 

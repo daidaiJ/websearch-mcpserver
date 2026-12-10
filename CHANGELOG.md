@@ -2,6 +2,32 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## v3.11.3 — 2026-12-10（cleanfetch 总预算、断连链路日志与 fetch_top_n 硬截止）
+
+> 本版修复 `cleanfetch` 只有单请求超时、整条 fallback 链可累计等待到分钟级的问题：新增 `cleanfetch.total_timeout_sec`（默认 30 秒）作为整次调用的总预算，覆盖本地 webfetch/Jina、mcphub 与供应商 fetch API；客户端取消、预算耗尽或任一步失败时，都会在日志中输出带每段耗时的已执行链路。`fetch_top_n` 的 20 秒预算改为硬截止，不再等待未返回的抓取 goroutine。
+
+### 新增
+
+- **`cleanfetch.total_timeout_sec`**：整次 `cleanfetch` 调用的总预算（秒），默认 30；与父 context 取更短者。已注册进控制中心设置契约。
+- **通用 `pkg/trace` 组件**：所有 `tools/call` 从请求进入到响应返回自动包一层 trace，handler 用 `trace.Begin(ctx, name)` 记录阶段耗时；失败、超时、客户端取消都会在结束时输出 `tool=... trace=head_check(5004ms)→mcphub(4862ms/timeout)`。仍在执行的调用在 10s/30s/60s dump 快照，未完成的 span 标 `/running`。
+- **`trace_dump` 轮转文件**：`trace_dump.enabled=true` 时把每次工具的完整 span 链路按 JSONL 写入独立文件，按 `max_size_mb` / `max_backups` / `max_age_days` 轮转并 gzip 历史文件。
+- **供应商 fetch 事件补全**：TinyFish / Keenable / mcphub 的 fetch 事件带 request id 与耗时，链路不再缺失远端尝试。
+
+### 变更
+
+- `cleanfetch` 的所有远端与本地抓取都使用同一个请求 context；Jina Reader 不再用 `context.Background()` 绕过取消。
+- `fetch_top_n` 到预算后立即返回已完成条目并保留摘要，不再等待慢抓取 goroutine；未完成的正文增强直接丢弃。
+
+### 修复
+
+- 客户端在 19:35 取消 `cleanfetch` 时，服务端没有留下任何工具事件或链路日志；现在取消也会记录最终链路与总耗时。
+- `cleanfetch.timeout_sec` 只作用于单次 webfetch 请求，远端 fallback 链可把一次调用拖到 100 秒以上；总预算默认 30 秒封顶。
+
+### 升级注意
+
+- 既有配置无需迁移；`total_timeout_sec` 缺省为 30 秒。需要给慢站点更多时间时调大该值，而不是调大 `timeout_sec`。
+- 若网关或客户端自身的请求超时更短，仍以更短者为准。
+
 ## v3.11.2 — 2026-12-09（fetch_top_n 预算与 no-proxy 快速跳过）
 
 > 本版修复 `fetch_top_n` 在父 context 携带长 deadline 时正文补抓预算失效的问题，把总预算改为配置项 `smartsearch.fetch_top_n_timeout_sec`（默认 20 秒），站点特判抓取单请求从 15 秒收紧到 6 秒；同时加入按代理状态匹配的 no-proxy 域名黑名单、运行时负缓存与 `sitefetch` CLI，让域名级 TLS/拨号超时只付一次代价。既有配置无需迁移。

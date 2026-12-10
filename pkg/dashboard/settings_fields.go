@@ -136,6 +136,7 @@ func settingFields(c config.Config) map[string]settingField {
 	boolField("cleanfetch.enabled", fetch.Enabled, false)
 	boolField("cleanfetch.auto_proxy", fetch.AutoProxyEnabled(), true)
 	integer("cleanfetch.timeout_sec", fetch.TimeoutSec, 1, 3600, true)
+	integer("cleanfetch.total_timeout_sec", int(fetch.TotalTimeout().Seconds()), 1, 3600, true)
 	integer("cleanfetch.max_fetch_size_mb", fetch.MaxFetchSizeMB, 1, 2048, true)
 	integer("cleanfetch.max_inline_lines", fetch.MaxInlineLines, 1, 100000, false)
 	integer("cleanfetch.max_inline_chars", fetch.MaxInlineChars, 0, 10000000, false)

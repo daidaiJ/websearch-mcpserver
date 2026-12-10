@@ -311,6 +311,24 @@ func TestPDFParserHandler_RejectsPrivateURL(t *testing.T) {
 // 而是保留摘要并给出明确提示。
 // TestEnrichTopN_NoProxyBlockedKeepsSnippet 验证命中 no-proxy 黑名单时只保留
 // 搜索摘要，不覆盖成“抓取失败”文案。
+func TestEnrichTopN_ReturnsOnBudgetDeadline(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	in := []search.SearchResult{{Title: "a", Url: "https://a.example/x", Content: "snip-a"}}
+	fetch := func(ctx context.Context, _ string) (pageContent, error) {
+		<-ctx.Done()
+		return pageContent{}, ctx.Err()
+	}
+	started := time.Now()
+	out := enrichTopN(ctx, in, 1, fetch)
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("enrichTopN waited %v past the 50ms budget", elapsed)
+	}
+	if out[0].Content != "snip-a" {
+		t.Fatalf("snippet must be preserved on budget expiry, got %q", out[0].Content)
+	}
+}
+
 func TestEnrichTopN_NoProxyBlockedKeepsSnippet(t *testing.T) {
 	in := []search.SearchResult{{Title: "a", Url: "https://zh.wikipedia.org/wiki/Go", Content: "snip-a"}}
 	fetch := func(_ context.Context, _ string) (pageContent, error) {

@@ -2,6 +2,32 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## v3.11.3 — 2026-12-10 (cleanfetch total budget, cancellation chain logs, fetch_top_n hard cutoff)
+
+> This release fixes `cleanfetch` having only per-request timeouts while the whole fallback chain could accumulate to minutes: `cleanfetch.total_timeout_sec` (default 30s) now caps one call across local webfetch/Jina, mcphub and provider fetch APIs. On failure, budget exhaustion or client cancellation, the log includes every completed stage with its duration. The `fetch_top_n` 20s budget is now a hard cutoff instead of waiting for unfinished fetch goroutines.
+
+### Added
+
+- **`cleanfetch.total_timeout_sec`**: total budget for one `cleanfetch` call (seconds), default 30; the shorter of this and the parent context wins. Registered in the dashboard settings contract.
+- **Generic `pkg/trace` component**: every `tools/call` is traced from request to response; handlers add stages with `trace.Begin(ctx, name)`. Failures, timeouts and client cancellations log `tool=... trace=head_check(5004ms)→mcphub(4862ms/timeout)`. Running calls dump snapshots at 10s/30s/60s with unfinished spans marked `/running`.
+- **`trace_dump` rotating file**: when `trace_dump.enabled=true`, the full span chain of each tool call is written as JSONL to a separate file, rotated by `max_size_mb` / `max_backups` / `max_age_days` with gzip backups.
+- **Provider fetch events**: TinyFish / Keenable / mcphub fetch events now carry the request id and duration, so remote attempts are no longer missing from the chain.
+
+### Changed
+
+- All local and remote fetches inside `cleanfetch` share the same request context; Jina Reader no longer bypasses cancellation with `context.Background()`.
+- `fetch_top_n` returns completed results as soon as the budget expires and keeps the snippets instead of waiting for slow fetch goroutines.
+
+### Fixed
+
+- A client-cancelled `cleanfetch` at 19:35 left no tool event or chain log; cancellation now records the final chain and total duration.
+- `cleanfetch.timeout_sec` only bounded a single webfetch request, allowing the remote fallback chain to run past 100 seconds; the total budget now caps it at 30 seconds by default.
+
+### Upgrade notes
+
+- No migration; `total_timeout_sec` defaults to 30 seconds. Increase that value for slow sites instead of `timeout_sec`.
+- If the gateway or client timeout is shorter, the shorter one still wins.
+
 ## v3.11.2 — 2026-12-09 (fetch_top_n budget and no-proxy fast skip)
 
 > This release fixes `fetch_top_n` body-fetch budgets being bypassed when the parent context carries a long deadline, makes the total budget configurable through `smartsearch.fetch_top_n_timeout_sec` (default 20 seconds), and tightens site-specific fetch requests from 15 to 6 seconds. It also adds a proxy-state-aware no-proxy host blocklist, a runtime negative cache, and the `sitefetch` CLI, so domain-level TLS/dial timeouts are paid once. Existing configurations need no migration.

@@ -84,6 +84,7 @@ type Config struct {
 	Academic           AcademicConfig      `mapstructure:"academic"`
 	CleanFetch         CleanFetchConfig    `mapstructure:"cleanfetch"`
 	SiteFetch          SiteFetchConfig     `mapstructure:"sitefetch"`
+	TraceDump          TraceDumpConfig     `mapstructure:"trace_dump"`
 	PDFParser          PDFParserConfig     `mapstructure:"pdf_parser"`
 	Everything         EverythingConfig    `mapstructure:"everything"`
 	Proxy              ProxyConfig         `mapstructure:"proxy"`
@@ -644,16 +645,17 @@ func ClampMaxResults(n int) int {
 // ── CleanFetch 配置 ──
 
 type CleanFetchConfig struct {
-	Enabled        bool   `mapstructure:"enabled"`           // URL 抓取开关（默认 false）；cleanfetch 引用读取始终可用
-	FileOutputDir  string `mapstructure:"file_output_dir"`   // 大文本文件输出目录（默认 exe 同目录 fetchdata/）
-	FileTTL        int    `mapstructure:"file_ttl_hours"`    // 文件保留时长（小时），默认 24
-	MaxInlineLines int    `mapstructure:"max_inline_lines"`  // 内联返回最大行数（默认 100）
-	MaxInlineChars int    `mapstructure:"max_inline_chars"`  // 内联返回最大字符数（默认 0 = 不限）
-	TimeoutSec     int    `mapstructure:"timeout_sec"`       // 单次请求超时（秒），默认 30
-	MaxFetchSizeMB int    `mapstructure:"max_fetch_size_mb"` // 最大抓取文件大小（MB），HEAD 预检用，默认 10
-	UseSystemProxy bool   `mapstructure:"use_system_proxy"`  // 自动使用系统代理（默认 false）
-	AutoProxy      *bool  `mapstructure:"auto_proxy"`        // 原生抓取是否自动跟随全局代理（默认 true）
-	MaxRetries     int    `mapstructure:"max_retries"`       // 最大重试次数（默认 1；上游对 429/502/503 与传输错误重试）
+	Enabled         bool   `mapstructure:"enabled"`           // URL 抓取开关（默认 false）；cleanfetch 引用读取始终可用
+	FileOutputDir   string `mapstructure:"file_output_dir"`   // 大文本文件输出目录（默认 exe 同目录 fetchdata/）
+	FileTTL         int    `mapstructure:"file_ttl_hours"`    // 文件保留时长（小时），默认 24
+	MaxInlineLines  int    `mapstructure:"max_inline_lines"`  // 内联返回最大行数（默认 100）
+	MaxInlineChars  int    `mapstructure:"max_inline_chars"`  // 内联返回最大字符数（默认 0 = 不限）
+	TimeoutSec      int    `mapstructure:"timeout_sec"`       // 单次请求超时（秒），默认 30
+	TotalTimeoutSec int    `mapstructure:"total_timeout_sec"` // 整个 cleanfetch 调用的总预算（秒），默认 30；覆盖本地与远端 fallback 链
+	MaxFetchSizeMB  int    `mapstructure:"max_fetch_size_mb"` // 最大抓取文件大小（MB），HEAD 预检用，默认 10
+	UseSystemProxy  bool   `mapstructure:"use_system_proxy"`  // 自动使用系统代理（默认 false）
+	AutoProxy       *bool  `mapstructure:"auto_proxy"`        // 原生抓取是否自动跟随全局代理（默认 true）
+	MaxRetries      int    `mapstructure:"max_retries"`       // 最大重试次数（默认 1；上游对 429/502/503 与传输错误重试）
 }
 
 // OutputDir resolves the directory shared by cleanfetch files and smartsearch dumps.
@@ -676,6 +678,31 @@ func (c CleanFetchConfig) OutputTTL() time.Duration {
 func (c CleanFetchConfig) AutoProxyEnabled() bool {
 	return c.AutoProxy == nil || *c.AutoProxy
 }
+
+// TotalTimeout 返回整个 cleanfetch 调用的总预算，未配置或非正数取默认 30s。
+// 该预算覆盖本地 webfetch/Jina 与远端 mcphub/供应商 fallback 链，避免单次
+// 调用把多个 per-request 超时串起来等满分钟级。
+func (c CleanFetchConfig) TotalTimeout() time.Duration {
+	if c.TotalTimeoutSec > 0 {
+		return time.Duration(c.TotalTimeoutSec) * time.Second
+	}
+	return 30 * time.Second
+}
+
+// TraceDumpConfig controls the rotating per-tool trace log. The normal
+// structured log keeps error summaries; this file keeps the full span chain
+// with per-stage durations and is written only when Enabled is true.
+type TraceDumpConfig struct {
+	Enabled    bool   `mapstructure:"enabled"`      // 总开关（默认 false）
+	Dir        string `mapstructure:"dir"`          // 输出目录，默认 <cache dir>/traces
+	FileName   string `mapstructure:"file_name"`    // 文件名，默认 trace.log
+	MaxSizeMB  int    `mapstructure:"max_size_mb"`  // 单文件上限（MB），默认 20
+	MaxBackups int    `mapstructure:"max_backups"`  // 保留的历史文件数，默认 5
+	MaxAgeDays int    `mapstructure:"max_age_days"` // 历史文件保留天数，默认 7
+}
+
+// TraceDumpEnabled reports whether the rotating trace chain log is on.
+func (c TraceDumpConfig) TraceDumpEnabled() bool { return c.Enabled }
 
 // SiteFetchConfig 站点特判抓取（Wikipedia/GitHub/StackExchange/arXiv）的
 // 预算与 no-proxy 黑名单。域名级 TLS 超时只付一次代价，后续按代理状态跳过。
@@ -1960,12 +1987,33 @@ func decodeMainConfig(v *viper.Viper) (*Config, error) {
 	if conf.CleanFetch.TimeoutSec <= 0 {
 		conf.CleanFetch.TimeoutSec = 30
 	}
+	if conf.CleanFetch.TotalTimeoutSec <= 0 {
+		conf.CleanFetch.TotalTimeoutSec = 30
+	}
 	if conf.CleanFetch.MaxFetchSizeMB <= 0 {
 		conf.CleanFetch.MaxFetchSizeMB = 10
 	}
 
 	if conf.CleanFetch.MaxRetries <= 0 {
 		conf.CleanFetch.MaxRetries = 1
+	}
+
+	if conf.TraceDump.Enabled {
+		if conf.TraceDump.Dir == "" {
+			conf.TraceDump.Dir = filepath.Join(filepath.Dir(conf.GetCacheStoragePath()), "traces")
+		}
+		if conf.TraceDump.FileName == "" {
+			conf.TraceDump.FileName = "trace.log"
+		}
+		if conf.TraceDump.MaxSizeMB <= 0 {
+			conf.TraceDump.MaxSizeMB = 20
+		}
+		if conf.TraceDump.MaxBackups <= 0 {
+			conf.TraceDump.MaxBackups = 5
+		}
+		if conf.TraceDump.MaxAgeDays <= 0 {
+			conf.TraceDump.MaxAgeDays = 7
+		}
 	}
 
 	// 站点特判抓取的 no-proxy 黑名单：默认文件 + 30 分钟负缓存。

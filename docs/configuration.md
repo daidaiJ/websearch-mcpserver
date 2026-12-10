@@ -416,6 +416,7 @@ cleanfetch:
   max_inline_lines: 100     # 超过此行数存文件
   max_inline_chars: 0       # 超过此字符数存文件，0=不限
   timeout_sec: 30           # 单次请求超时（秒），默认 30
+  total_timeout_sec: 30     # 整个 cleanfetch 调用的总预算（秒），默认 30；覆盖本地与远端 fallback 链
   max_fetch_size_mb: 10     # HEAD 预检最大文件大小（MB），超过拒绝抓取（默认 10）；也是 fetch_top_n 单条正文字节上限
   use_system_proxy: false   # 自动使用系统代理（环境变量+注册表），默认 false
   auto_proxy: true          # 原生 cleanfetch/PDF 抓取自动跟随全局代理（含系统代理检测），默认 true；false = 强制直连
@@ -770,7 +771,14 @@ dashboard:
 | `cleanfetch.enabled` | false | 仅启用 URL 抓取；工具始终注册，result_ref 正文读取与 `fetch_top_n` 不受限 |
 | `cleanfetch.file_ttl_hours` | 24 | |
 | `cleanfetch.max_inline_lines` | 100 | |
-| `cleanfetch.timeout_sec` | 30 | |
+| `cleanfetch.timeout_sec` | 30 | 单次 HTTP 请求超时（本地 webfetch 引擎） |
+| `cleanfetch.total_timeout_sec` | 30 | 整个 cleanfetch 调用的总预算；覆盖本地 webfetch/Jina、mcphub 与供应商 fallback 链，超时后返回已完成的链路 |
+| `trace_dump.enabled` | false | 按工具调用写 span 链路文件；开启后按 `max_size_mb` / `max_backups` / `max_age_days` 轮转 |
+| `trace_dump.dir` | `<cache dir>/traces` | trace 链路输出目录 |
+| `trace_dump.file_name` | trace.log | trace 文件名 |
+| `trace_dump.max_size_mb` | 20 | 单文件上限（MB） |
+| `trace_dump.max_backups` | 5 | 保留的历史文件数 |
+| `trace_dump.max_age_days` | 7 | 历史文件保留天数 |
 | `cleanfetch.max_fetch_size_mb` | 10 | HEAD 预检阈值；也是 `fetch_top_n` 单条正文字节上限 |
 | `cleanfetch.use_system_proxy` | false | 自动使用系统代理（环境变量+注册表） |
 | `cleanfetch.auto_proxy` | true | 原生 cleanfetch/PDF 抓取自动跟随全局代理；false = 强制直连（不影响 API 供应商的 `proxy.api_providers`） |

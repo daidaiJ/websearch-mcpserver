@@ -817,6 +817,22 @@ func TestYuanbaoConfig_MonthlyLimit(t *testing.T) {
 	}
 }
 
+func TestCleanFetchTotalTimeout(t *testing.T) {
+	cases := []struct {
+		sec  int
+		want time.Duration
+	}{
+		{0, 30 * time.Second},
+		{-1, 30 * time.Second},
+		{12, 12 * time.Second},
+	}
+	for _, tc := range cases {
+		if got := (CleanFetchConfig{TotalTimeoutSec: tc.sec}).TotalTimeout(); got != tc.want {
+			t.Errorf("TotalTimeoutSec=%d → %v, 期望 %v", tc.sec, got, tc.want)
+		}
+	}
+}
+
 func TestCleanFetchAutoProxyEnabled(t *testing.T) {
 	if !(CleanFetchConfig{}).AutoProxyEnabled() {
 		t.Fatal("auto_proxy must default to true")

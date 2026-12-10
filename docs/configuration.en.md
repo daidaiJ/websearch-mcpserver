@@ -423,6 +423,7 @@ cleanfetch:
   max_inline_lines: 100     # Lines above this threshold stored to file
   max_inline_chars: 0       # Chars above this threshold stored to file, 0=unlimited
   timeout_sec: 30           # Per-request timeout (seconds), default 30
+  total_timeout_sec: 30     # Total budget for one cleanfetch call (seconds), default 30; covers local and remote fallback chains
   max_fetch_size_mb: 10     # HEAD pre-check max file size (MB), reject above (default 10); also the per-result byte cap for fetch_top_n
   use_system_proxy: false   # Auto-use system proxy (env vars + Windows registry), default false
   auto_proxy: true          # Native cleanfetch/PDF fetches follow the global proxy (including system-proxy detection), default true; false = force direct
@@ -780,7 +781,14 @@ dashboard:
 | `cleanfetch.enabled` | false | Only gates URL fetching; cleanfetch is always registered, result_ref reads and `fetch_top_n` are not gated |
 | `cleanfetch.file_ttl_hours` | 24 | |
 | `cleanfetch.max_inline_lines` | 100 | |
-| `cleanfetch.timeout_sec` | 30 | |
+| `cleanfetch.timeout_sec` | 30 | Per-HTTP-request timeout for the local webfetch engine |
+| `cleanfetch.total_timeout_sec` | 30 | Total budget for one cleanfetch call; covers local webfetch/Jina, mcphub and provider fallback chains, and returns the completed chain on timeout |
+| `trace_dump.enabled` | false | Write a per-tool-call span chain file; rotated by `max_size_mb` / `max_backups` / `max_age_days` |
+| `trace_dump.dir` | `<cache dir>/traces` | Trace output directory |
+| `trace_dump.file_name` | trace.log | Trace file name |
+| `trace_dump.max_size_mb` | 20 | Max size per file (MB) |
+| `trace_dump.max_backups` | 5 | Number of rotated files to keep |
+| `trace_dump.max_age_days` | 7 | Retention days for rotated files |
 | `cleanfetch.max_fetch_size_mb` | 10 | HEAD pre-check threshold; also the per-result byte cap for `fetch_top_n` |
 | `cleanfetch.use_system_proxy` | false | Auto-use system proxy (env vars + Windows registry) |
 | `cleanfetch.auto_proxy` | true | Native cleanfetch/PDF fetches follow the global proxy; false = force direct (independent of the API-provider `proxy.api_providers` switch) |

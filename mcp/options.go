@@ -21,6 +21,7 @@ import (
 	"websearch/pkg/search"
 	"websearch/pkg/search/provider"
 	"websearch/pkg/search/provider/mcphub"
+	"websearch/pkg/telemetry"
 )
 
 // ServerOption 服务器组件初始化选项。
@@ -166,6 +167,7 @@ func applyEverything(conf config.Config) error {
 }
 
 func applyWebFetch(conf config.Config) error {
+	cleanFetchTotalBudget = conf.CleanFetch.TotalTimeout()
 	siteFetchGitHub = sitefetch.NewGitHubFetcher(conf.GitHub.EffectiveTokenList())
 	if err := sitefetch.Configure(
 		config.ResolvePath(conf.SiteFetch.BlocklistFile),
@@ -196,6 +198,7 @@ func nativeFetchProxy(conf config.Config) string {
 // providerFetchAdapter 把 provider 的 3 参 Fetch（带 maxChars）适配为
 // mcpHubFetcher 的 2 参接口；字符上限沿用 mcp_hub.max_fetch_chars。
 type providerFetchAdapter struct {
+	name  string
 	inner interface {
 		Fetch(ctx context.Context, rawURL string, maxChars int) (string, error)
 	}
@@ -203,7 +206,13 @@ type providerFetchAdapter struct {
 }
 
 func (a providerFetchAdapter) Fetch(ctx context.Context, rawURL string) (string, error) {
-	return a.inner.Fetch(ctx, rawURL, a.maxChars)
+	started := time.Now()
+	text, err := a.inner.Fetch(ctx, rawURL, a.maxChars)
+	telemetry.RecordEventContext(ctx, telemetry.Event{
+		Kind: "provider", Provider: a.name, Query: rawURL,
+		Success: err == nil, Duration: time.Since(started), ResultCount: 1, Error: err,
+	})
+	return text, err
 }
 
 // applyMCPHubFetch 初始化 cleanfetch 的托管 MCP 增强层。
@@ -223,6 +232,7 @@ func applyMCPHubFetch(conf config.Config) error {
 	if conf.APISourceEnabled("tinyfish") && len(conf.TinyFish.EffectiveSKList()) > 0 {
 		if pool, err := provider.NewKeyPool(conf.TinyFish.EffectiveSKList()); err == nil {
 			providerFetchers = append(providerFetchers, providerFetchAdapter{
+				name:     "tinyfish",
 				inner:    provider.NewTinyFishSearch(pool),
 				maxChars: conf.MCPHub.MaxFetchChars,
 			})
@@ -236,6 +246,7 @@ func applyMCPHubFetch(conf config.Config) error {
 			}
 		}
 		providerFetchers = append(providerFetchers, providerFetchAdapter{
+			name:     "keenable",
 			inner:    provider.NewKeenableSearch(pool, conf.Keenable.IsLive(), 0),
 			maxChars: conf.MCPHub.MaxFetchChars,
 		})
@@ -284,6 +295,7 @@ func ensureWebFetch() bool {
 	}
 	webfetchInst = f
 	cleanFetchMaxSizeMB = webfetchLazyCfg.CleanFetch.MaxFetchSizeMB
+	cleanFetchTotalBudget = webfetchLazyCfg.CleanFetch.TotalTimeout()
 	pdfMaxPages = webfetchLazyCfg.PDFParser.GetMaxPages()
 	pdfMineruPageLimit = webfetchLazyCfg.PDFParser.GetMinerUPageLimit()
 	pdfMineruPageBatch = webfetchLazyCfg.PDFParser.GetMinerUPageBatchSize()

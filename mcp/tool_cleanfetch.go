@@ -20,7 +20,9 @@ import (
 	"websearch/pkg/fetch/webfetch"
 	"websearch/pkg/i18n"
 	"websearch/pkg/log"
+	"websearch/pkg/search/provider/mcphub"
 	"websearch/pkg/telemetry"
+	"websearch/pkg/trace"
 
 	fetchengine "github.com/daidaiJ/go-webfetch"
 )
@@ -44,6 +46,12 @@ func CleanFetch(ctx context.Context, req *mcp.CallToolRequest, params *CleanFetc
 func cleanFetch(ctx context.Context, req *mcp.CallToolRequest, params *CleanFetchParams, fetchEnabled bool) (result *mcp.CallToolResult, extra any, err error) {
 	requestID := telemetry.NewRequestID()
 	ctx = telemetry.WithRequestID(ctx, requestID)
+	budget := cleanFetchTotalBudget
+	if budget <= 0 {
+		budget = 30 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
 	started := time.Now()
 	count := 0
 	query := params.URL
@@ -55,7 +63,10 @@ func cleanFetch(ctx context.Context, req *mcp.CallToolRequest, params *CleanFetc
 	defer func() {
 		chain := ""
 		if mode == "url_fetch" {
-			chain = recentAttemptChain(started, 15)
+			chain = webAttemptChainSpans(ctx, 20)
+			if chain == "" {
+				chain = recentAttemptChain(started, 15)
+			}
 		}
 		telemetry.RecordEventContext(ctx, telemetry.Event{Kind: "tool", Tool: "cleanfetch", Query: query, Detail: mode, Success: err == nil, Duration: time.Since(started), ResultCount: count, Error: err, RequestID: requestID, AttemptChain: chain})
 	}()
@@ -168,6 +179,8 @@ func fetchViaGithubAPI(ctx context.Context, rawURL string) (text string, matched
 	if siteFetchGitHub == nil || !sitefetch.MatchGitHub(rawURL) {
 		return "", false, nil
 	}
+	end := trace.Begin(ctx, "github_api")
+	defer func() { end(err) }()
 	started := time.Now()
 	text, err = siteFetchGitHub.Fetch(ctx, rawURL)
 	if err != nil {
@@ -188,8 +201,10 @@ func fetchViaGithubAPI(ctx context.Context, rawURL string) (text string, matched
 // fetchViaSpecialist 覆盖 StackExchange / Wikipedia / arXiv 的正文入口：
 // 命中则走专用 API，失败与 GitHub 一样回落常规抓取链（Jina 仍可能拿到正文）。
 func fetchViaSpecialist(ctx context.Context, rawURL string) (text string, matched bool, err error) {
+	end := trace.Begin(ctx, "specialist")
 	started := time.Now()
 	text, provider, matched, err := siteFetchSpecialist(ctx, rawURL)
+	end(err)
 	if !matched {
 		return "", false, nil
 	}
@@ -218,6 +233,9 @@ func fetchCleanPageWithAdmission(ctx context.Context, rawURL string) (string, er
 }
 
 func fetchCleanPage(ctx context.Context, rawURL string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if err := validateURLSecurity(rawURL); err != nil {
 		return "", err
 	}
@@ -230,15 +248,21 @@ func fetchCleanPage(ctx context.Context, rawURL string) (string, error) {
 	if text, matched, apiErr := fetchViaSpecialist(ctx, rawURL); matched && apiErr == nil {
 		return text, nil
 	}
-	if err := headCheck(ctx, rawURL); err != nil {
-		return "", err
+	headEnd := trace.Begin(ctx, "head_check")
+	headErr := headCheck(ctx, rawURL)
+	headEnd(headErr)
+	if headErr != nil {
+		return "", headErr
 	}
 	local := func(ctx context.Context, u string) (string, error) {
 		return fetchLocalPage(ctx, u)
 	}
 	// MCP 抓取面向 HTML/文本；PDF 继续走本地解析与 MinerU 链路。
 	if isPDFURL(rawURL) {
-		return local(ctx, rawURL)
+		end := trace.Begin(ctx, "local_pdf")
+		text, err := local(ctx, rawURL)
+		end(err)
+		return text, err
 	}
 	return fetchPageWithFallback(ctx, rawURL, mcpHubFetchMode, remoteFetchChain(), local)
 }
@@ -250,6 +274,16 @@ func fetchCleanPage(ctx context.Context, rawURL string) (string, error) {
 // （实测 TinyFish 对 open.spotify.com 返回 56 字符的 “Something went wrong” 空壳），
 // 而 tryRemote 取第一个非空结果就返回，排后面等于把渲染能力挡在门外。托管 MCP 不可用
 // 或被限流时，仍会级联到供应商 fetch API。均未启用时返回 nil，走本地。
+func remoteFetcherName(f mcpHubFetcher) string {
+	if a, ok := f.(providerFetchAdapter); ok && a.name != "" {
+		return a.name
+	}
+	if _, ok := f.(*mcphub.Hub); ok {
+		return "mcphub"
+	}
+	return "remote"
+}
+
 func remoteFetchChain() []mcpHubFetcher {
 	chain := make([]mcpHubFetcher, 0, len(providerFetchers)+1)
 	if mcpHubFetchInst != nil {
@@ -273,7 +307,9 @@ func fetchPageWithFallback(ctx context.Context, rawURL, mode string, remote []mc
 	tryRemote := func() (string, error) {
 		var errs []string
 		for _, f := range remote {
+			end := trace.Begin(ctx, remoteFetcherName(f))
 			text, err := f.Fetch(ctx, rawURL)
+			end(err)
 			if err == nil {
 				if !fetchcontent.HasPageBody(text, "") {
 					err = errors.New(i18n.T("tool.cleanfetch.empty_result"))
@@ -349,7 +385,6 @@ func isPDFURL(rawURL string) bool {
 
 // fetchLocalPage 现有本地链路：webfetch（无需代理）→ Jina Reader（需代理）。
 func fetchLocalPage(ctx context.Context, rawURL string) (string, error) {
-	started := time.Now()
 	recordProvider := func(event telemetry.Event) {
 		event.Kind = "provider"
 		event.Query = rawURL
@@ -358,12 +393,15 @@ func fetchLocalPage(ctx context.Context, rawURL string) (string, error) {
 
 	// ── 第一层：go-webfetch（无需代理）──
 	if webfetchInst != nil {
+		span := time.Now()
+		end := trace.Begin(ctx, "webfetch")
 		result, err := webfetchInst.Fetch(ctx, rawURL)
+		end(err)
 		if err == nil {
-			recordProvider(telemetry.Event{Provider: "webfetch", Success: true, Duration: time.Since(started), ResultCount: 1})
+			recordProvider(telemetry.Event{Provider: "webfetch", Success: true, Duration: time.Since(span), ResultCount: 1})
 			return formatWebFetchResult(result), nil
 		}
-		recordProvider(telemetry.Event{Provider: "webfetch", Success: false, Duration: time.Since(started), Error: err})
+		recordProvider(telemetry.Event{Provider: "webfetch", Success: false, Duration: time.Since(span), Error: err})
 		if !allowFetchFallback(err) {
 			return "", err
 		}
@@ -371,12 +409,15 @@ func fetchLocalPage(ctx context.Context, rawURL string) (string, error) {
 
 		// ── 第二层：Jina Reader（需代理，jinaInst != nil 即表示代理已开启）──
 		if jinaInst != nil {
-			jinaResult, jinaErr := jinaInst.Fetch(rawURL)
+			jinaStart := time.Now()
+			jinaEnd := trace.Begin(ctx, "jina")
+			jinaResult, jinaErr := jinaInst.FetchContext(ctx, rawURL)
+			jinaEnd(jinaErr)
 			if jinaErr == nil {
-				recordProvider(telemetry.Event{Provider: "jina", Success: true, Duration: time.Since(started), ResultCount: 1})
+				recordProvider(telemetry.Event{Provider: "jina", Success: true, Duration: time.Since(jinaStart), ResultCount: 1})
 				return formatJinaResult(jinaResult, rawURL), nil
 			}
-			recordProvider(telemetry.Event{Provider: "jina", Success: false, Duration: time.Since(started), Error: jinaErr})
+			recordProvider(telemetry.Event{Provider: "jina", Success: false, Duration: time.Since(jinaStart), Error: jinaErr})
 			return "", fmt.Errorf("webfetch: %w; %s: %w", err, i18n.T("tool.cleanfetch.jina_fallback"), jinaErr)
 		}
 		return "", fmt.Errorf("%s: %w", i18n.T("tool.cleanfetch.webfetch_failed"), err)
@@ -384,12 +425,15 @@ func fetchLocalPage(ctx context.Context, rawURL string) (string, error) {
 
 	// webfetch 未初始化，仅用 Jina（兼容旧模式：仅代理+Jina Key）
 	if jinaInst != nil {
-		jinaResult, jinaErr := jinaInst.Fetch(rawURL)
+		jinaStart := time.Now()
+		jinaEnd := trace.Begin(ctx, "jina")
+		jinaResult, jinaErr := jinaInst.FetchContext(ctx, rawURL)
+		jinaEnd(jinaErr)
 		if jinaErr != nil {
-			recordProvider(telemetry.Event{Provider: "jina", Success: false, Duration: time.Since(started), Error: jinaErr})
+			recordProvider(telemetry.Event{Provider: "jina", Success: false, Duration: time.Since(jinaStart), Error: jinaErr})
 			return "", fmt.Errorf("%s: %w", i18n.T("tool.cleanfetch.jina_failed"), jinaErr)
 		}
-		recordProvider(telemetry.Event{Provider: "jina", Success: true, Duration: time.Since(started), ResultCount: 1})
+		recordProvider(telemetry.Event{Provider: "jina", Success: true, Duration: time.Since(jinaStart), ResultCount: 1})
 		return formatJinaResult(jinaResult, rawURL), nil
 	}
 
