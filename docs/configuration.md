@@ -545,7 +545,7 @@ pdf_parser:
 #   max_results: 10
 #   max_fetch_chars: 200000 # 单页正文最大字符数，超出截断
 #   fetch_mode: off         # off（默认）/ fallback / prefer
-#   fetch_fanout: 0         # hub 抓取并发宽度：0=候选数一半向上取整（默认），1=串行，N=最多 N 路
+#   fetch_fanout: 0         # hub 抓取并发宽度：0=配置供应商数一半向上取整（默认），1=串行，N=最多 N 路
 #   rotation_engines: []    # 加入主轮转池的本地引擎（MCP 之后轮转），如 [so360]；分摊 MCP 限流
 #   fallback_engines: [bing, so360]  # 主轮转失败后的降级链（未启用自动跳过）；[] = 不降级，最终仍回退 Bing
 #   servers:                # 省略 = parallel → anysearch → exa → firecrawl

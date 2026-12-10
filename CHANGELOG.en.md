@@ -9,7 +9,7 @@
 ### Fixes
 
 - **`trace.Within` wall-clock boundary**: one URL returns the moment its budget expires; the cancellation notification and session close unwind in the background. The trace writes `host:budget_<n>s/timeout` and leaves the canceled remote span `/running`, so the boundary is explicit.
-- **Hub fetch fan-out**: candidates run `ceil(candidates/2)` at a time (three providers → two lanes); the first usable body wins and the rest are canceled, with a failed lane refilled immediately. New `mcp_hub.fetch_fanout` (0 = auto, 1 = serial, N = cap).
+- **Hub fetch fan-out**: configured providers run `ceil(configured/2)` at a time (three providers → two lanes); the first usable body wins and the rest are canceled, with a failed lane refilled immediately. A provider in cooldown no longer collapses the width back to serial. New `mcp_hub.fetch_fanout` (0 = auto, 1 = serial, N = cap).
 - **Incremental delivery**: when the client sets `_meta.progressToken`, `fetch_top_n` first publishes the search snippets and scores, and batch `cleanfetch` publishes the URL list; each completed item is delivered over `notifications/progress` (SSE) as it arrives. Progress bodies above 32KB are written to a file and the item carries `file_path` and `chars`.
 - **Budget tightening**: `cleanfetch.total_timeout_sec` now defaults to 20 seconds (was 30); each URL keeps its own budget and runs concurrently, so the batch wall clock is set by the slowest URL. Production uses 12 seconds per URL (11-second work window).
 

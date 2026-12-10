@@ -540,7 +540,7 @@ pdf_parser:
 #   max_results: 10
 #   max_fetch_chars: 200000 # truncate a single page beyond this many characters
 #   fetch_mode: off         # off (default) / fallback / prefer
-#   fetch_fanout: 0         # hub fetch concurrency: 0 = half the candidates rounded up (default), 1 = serial, N = at most N
+#   fetch_fanout: 0         # hub fetch concurrency: 0 = half the configured providers rounded up (default), 1 = serial, N = at most N
 #   rotation_engines: []    # local engines in the main rotation (after MCP), e.g. [so360]
 #   fallback_engines: [bing, so360]  # after rotation (unavailable engines are skipped); [] disables local fallback (Bing still applies)
 #   servers:                # omit for parallel → anysearch → exa → firecrawl

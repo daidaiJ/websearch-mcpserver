@@ -642,6 +642,9 @@ func (f *fanoutCaller) Call(ctx context.Context, s *server, _ string, _ map[stri
 	case "exa":
 		time.Sleep(20 * time.Millisecond)
 		return exaResult("E", "https://example.com/e"), nil
+	case "firecrawl":
+		time.Sleep(20 * time.Millisecond)
+		return toolResult{Structured: map[string]any{"markdown": "body"}}, nil
 	default:
 		return toolResult{}, errors.New("fan-out should not reach this backend")
 	}
@@ -675,6 +678,35 @@ func TestHubFetchFansOutHalfTheProviders(t *testing.T) {
 	}
 	if !seen["parallel"] || !seen["exa"] || seen["firecrawl"] {
 		t.Fatalf("calls = %+v, want parallel+exa only", caller.calls)
+	}
+}
+
+// TestHubFetchFanoutUsesConfiguredProviders 冷却中的供应商会减少候选，但不应
+// 把扇出宽度降回串行：3 家配置里 exa 冷却时，parallel 与 firecrawl 仍应并发。
+func TestHubFetchFanoutUsesConfiguredProviders(t *testing.T) {
+	caller := &fanoutCaller{}
+	h, err := newHub(testConfig("parallel", "exa", "firecrawl"), testProxy, caller, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.rotation[1].markCooldown(true, time.Minute)
+
+	started := time.Now()
+	text, err := h.Fetch(context.Background(), "https://example.com")
+	if err != nil || text == "" {
+		t.Fatalf("text=%q err=%v", text, err)
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("slow primary held the fetch for %v after a cooldown shrank the candidate list", elapsed)
+	}
+	caller.mu.Lock()
+	defer caller.mu.Unlock()
+	seen := map[string]bool{}
+	for _, name := range caller.calls {
+		seen[name] = true
+	}
+	if !seen["parallel"] || !seen["firecrawl"] || seen["exa"] {
+		t.Fatalf("calls = %+v, want parallel+firecrawl only", caller.calls)
 	}
 }
 

@@ -208,7 +208,7 @@ docker build -t websearch-mcpserver .
 
 ### 当前版本与未发布改动
 
-- 最新正式发布：`v3.11.6`（单 URL 预算用 `trace.Within` 在墙钟边界返回，取消通知后台收尾；hub fetch 默认按候选数一半并发，`mcp_hub.fetch_fanout` 可调；多条目 fetch 先发 search/URL 清单，再按完成顺序发进度正文，超 32KB 落盘；`cleanfetch.total_timeout_sec` 默认 20s）；上一版 `v3.11.5` 落地单 URL 链预算。
+- 最新正式发布：`v3.11.6`（单 URL 预算用 `trace.Within` 在墙钟边界返回，取消通知后台收尾；hub fetch 默认按配置供应商数一半并发，`mcp_hub.fetch_fanout` 可调；多条目 fetch 先发 search/URL 清单，再按完成顺序发进度正文，超 32KB 落盘；`cleanfetch.total_timeout_sec` 默认 20s）；上一版 `v3.11.5` 落地单 URL 链预算。
 - **预算到点必须走 `trace.Within`**：MCP SDK 在 context 取消后会同步发送 `notifications/cancelled` 并最多等 5s，直接等被取消的调用栈会把墙钟拖出预算；`Within` 立即返回并记 `budget_<n>s` 边界。
 - **hub fetch 扇出宽度**：`fetchFanout(n) = ceil(n/2)`（3 家 → 2 路），`mcp_hub.fetch_fanout` 覆盖；改默认值先跑 `TestHubFetchFansOutHalfTheProviders` 与 `TestHubFetchTotalTimeout`。
 - `v3.11.2` 由 `v3.11.1` 之后的修复聚合：补抓预算不再继承网关 120s 死线；`sitefetch` 名单按 `proxy_state` 匹配（direct 失败持久化，代理可用时的瞬时失败走 TTL）；CLI `sitefetch list/add/remove/import`；相对 `blocklist_file` 统一按配置文件目录解析。

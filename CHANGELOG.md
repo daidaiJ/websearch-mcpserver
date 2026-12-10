@@ -9,7 +9,7 @@
 ### 修复
 
 - **`trace.Within` 墙钟边界**：单 URL 预算到点时立即返回，取消通知与 session close 留在后台收尾；trace 记录 `host:budget_<n>s/timeout`，被取消的远端 span 保持 `/running`，边界可直接定位。
-- **hub fetch 扇出**：候选供应商按 `ceil(候选数/2)` 并发（3 家 → 2 路），首个合格正文返回并取消其余；某个候选失败立即补位。新增 `mcp_hub.fetch_fanout`（0=自动，1=串行，N=最多 N 路）。
+- **hub fetch 扇出**：配置供应商按 `ceil(配置数/2)` 并发（3 家 → 2 路），首个合格正文返回并取消其余；某个候选失败立即补位，冷却中的供应商不会把宽度降回串行。新增 `mcp_hub.fetch_fanout`（0=自动，1=串行，N=最多 N 路）。
 - **增量交付**：客户端设置 `_meta.progressToken` 时，`fetch_top_n` 先发 search 摘要与 score，批量 `cleanfetch` 先发 URL 清单；每条完成即通过 `notifications/progress`（SSE）交付正文。超过 32KB 的进度正文落盘，进度项带 `file_path` 与 `chars`。
 - **预算收敛**：`cleanfetch.total_timeout_sec` 默认 30 → 20 秒；每条 URL 独立预算并并发执行，整批墙钟由最慢一条决定。生产单 URL 使用 12 秒（11 秒工作窗口）。
 

@@ -583,15 +583,30 @@ func (h *Hub) DiagnosticFetch(ctx context.Context, rawURL string) (string, strin
 	return body, st.backend.Name(), err
 }
 
-// fetchFanout is how many fetch candidates run at once: half the provider
-// count, rounded up. Serial cascade let one slow provider hold the whole URL
-// budget while faster providers waited for a turn; three or four providers now
-// race two at a time, and a free slot is refilled as soon as an attempt fails.
+// fetchFanout is how many fetch candidates run at once: half the configured
+// provider count, rounded up. Serial cascade let one slow provider hold the
+// whole URL budget while faster providers waited for a turn; three or four
+// providers now race two at a time, and a free slot is refilled as soon as an
+// attempt fails. The width uses the configured count, not the currently
+// available candidates: one provider in cooldown must not collapse the
+// remaining providers back to serial.
 func fetchFanout(n int) int {
 	if n <= 1 {
 		return n
 	}
 	return (n + 1) / 2
+}
+
+// fetchProviderCount counts configured MCP servers that support fetching.
+// Local engine backends share the rotation for search but cannot fetch.
+func (h *Hub) fetchProviderCount() int {
+	n := 0
+	for _, st := range h.rotation {
+		if st.backend.SupportsFetch() {
+			n++
+		}
+	}
+	return n
 }
 
 // Fetch 通过托管 MCP 抓取网页正文；本地引擎不参与抓取。
@@ -623,7 +638,7 @@ func (h *Hub) Fetch(ctx context.Context, rawURL string) (string, error) {
 	}
 	width := h.fetchFanout
 	if width <= 0 {
-		width = fetchFanout(len(candidates))
+		width = fetchFanout(h.fetchProviderCount())
 	}
 	if width > len(candidates) {
 		width = len(candidates)

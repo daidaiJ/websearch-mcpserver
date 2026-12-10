@@ -23,7 +23,7 @@ type MCPHubConfig struct {
 	MaxResults      int                  `mapstructure:"max_results"`       // 默认 10
 	MaxFetchChars   int                  `mapstructure:"max_fetch_chars"`   // 单个网页最多返回字符数，默认 200000
 	FetchMode       string               `mapstructure:"fetch_mode"`        // off（默认）/ fallback / prefer
-	FetchFanout     int                  `mapstructure:"fetch_fanout"`      // hub 抓取并发宽度；0 = 自动取候选数一半向上取整，1 = 串行
+	FetchFanout     int                  `mapstructure:"fetch_fanout"`      // hub 抓取并发宽度；0 = 自动取配置供应商数一半向上取整，1 = 串行
 	RotationEngines []string             `mapstructure:"rotation_engines"`  // 加入主轮转池的本地引擎，分摊 MCP 限流
 	FallbackEngines []string             `mapstructure:"fallback_engines"`  // 主轮转全部失败后的降级引擎；省略默认 bing → so360
 	Servers         []MCPHubServerConfig `mapstructure:"servers"`           // 省略时使用 parallel → anysearch → exa → firecrawl
@@ -99,7 +99,7 @@ func (c MCPHubConfig) GetFetchTimeout() time.Duration {
 }
 
 // GetFetchFanout 返回 hub 抓取的并发宽度；0 或负数表示自动
-// （候选数一半向上取整），1 表示严格串行。
+// （配置供应商数一半向上取整），1 表示严格串行。
 func (c MCPHubConfig) GetFetchFanout() int {
 	if c.FetchFanout <= 0 {
 		return 0
