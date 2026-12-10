@@ -604,7 +604,7 @@ log:
 #   enabled: true
 #   strategy: priority        # priority（默认，稳定优先）/ round-robin（跨请求轮转起始 server）
 #   timeout_sec: 20
-#   fetch_timeout_sec: 45
+#   fetch_timeout_sec: 45     # 整次 hub fetch（含后端级联）
 #   cooldown_sec: 60
 #   max_results: 10
 #   max_fetch_chars: 200000

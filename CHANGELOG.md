@@ -2,6 +2,27 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## v3.11.4 — 2026-12-10（fetch 预算闭环：hub 总时限、清理预留与可归因 trace）
+
+> 本版修复“配置了预算却仍能超”的两个根因：`mcp_hub.fetch_timeout_sec` 之前按后端各给一份，hub 依次级联三个后端时 10s 会放大到 30s；`cleanfetch.total_timeout_sec` 只是 context deadline，取消 I/O 后 `session.Close()` 与收尾统计仍在 deadline 之后执行，30s 预算实测到 30.687s。现在 hub 整次 fetch 共用一份预算，cleanfetch 预留 1s 收尾并给 session close 加 200ms 上限，trace 直接写出 `budget_ms` / `over_ms` / `cleanup`。
+
+### 修复
+
+- **hub 总时限**：`mcp_hub.fetch_timeout_sec` 改为整次 hub fetch 的预算，不再是每个后端各一份；并行、exa、firecrawl 的级联共享同一 deadline，避免 3×10s 叠加。
+- **cleanfetch 收尾预留**：在 `total_timeout_sec` 内预留 1 秒给 session close、telemetry 与 trace 写入；`session.Close()` 最多等 200ms，远端不响应关闭握手时不再把总墙钟拖出预算。
+- **`fetch_top_n` 边界标记**：到预算时 span 记为 `/timeout`，不再显示为无标记的正常结束。
+
+### 变更
+
+- **trace 预算字段**：`trace_dump` 每行新增 `budget_ms` 与 `over_ms`；链路末尾显示 `cleanup(Nms)`，把 span 总和与 total 的差值显式归因为收尾耗时。
+- **批量 URL 标签**：批量 `cleanfetch` 的每个 span 带 host 前缀（如 `12pb.com:head_check`），并发链可区分。
+- **后端级 span**：mcphub 的每个后端单独记录，形如 `12pb.com:mcphub:mcp_hub_parallel`，时间落在哪个后端一目了然。
+
+### 升级注意
+
+- 无需迁移。`mcp_hub.fetch_timeout_sec` 的语义收紧为整次 fetch：首个后端慢时，后续 fallback 只能使用剩余时间；需要更长级联窗口时调大该值。
+- `cleanfetch.total_timeout_sec` 中可用于抓取的时间减少 1 秒（默认 29 秒），换取总墙钟不越界。
+
 ## v3.11.3 — 2026-12-10（cleanfetch 总预算、断连链路日志与 fetch_top_n 硬截止）
 
 > 本版修复 `cleanfetch` 只有单请求超时、整条 fallback 链可累计等待到分钟级的问题：新增 `cleanfetch.total_timeout_sec`（默认 30 秒）作为整次调用的总预算，覆盖本地 webfetch/Jina、mcphub 与供应商 fetch API；客户端取消、预算耗尽或任一步失败时，都会在日志中输出带每段耗时的已执行链路。`fetch_top_n` 的 20 秒预算改为硬截止，不再等待未返回的抓取 goroutine。

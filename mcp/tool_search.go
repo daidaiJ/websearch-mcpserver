@@ -771,10 +771,10 @@ func enrichFetchedTopN(ctx context.Context, results []search.SearchResult, n int
 	if n <= 0 {
 		return results
 	}
-	end := trace.Begin(ctx, "fetch_top_n")
-	defer func() { end(nil) }()
 	fetchCtx, cancel := context.WithTimeout(ctx, smartSearchConf.FetchTopNTimeout())
 	defer cancel()
+	end := trace.Begin(ctx, "fetch_top_n")
+	defer func() { end(fetchCtx.Err()) }()
 	return enrichTopN(fetchCtx, results, n, fetchPageContent)
 }
 

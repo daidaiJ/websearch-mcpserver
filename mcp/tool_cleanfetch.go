@@ -36,6 +36,11 @@ import (
 // cleanfetch 工具：单 URL / 批量抓取与结果格式化。
 // ── CleanFetch 工具 ──────────────────────────────────────────────────────────
 
+// cleanFetchCleanupReserve keeps the total wall clock inside the configured
+// budget: the context deadline cancels I/O, while session close, telemetry and
+// the trace write happen after it and would otherwise land outside the budget.
+const cleanFetchCleanupReserve = time.Second
+
 // CleanFetch 通过 go-webfetch 抓取网页，失败时回退到 Jina Reader。
 // 支持 url + urls 批量（合并去重，最多 5 个）：并发抓取，单条失败不影响其它。
 // 只传一个 URL 时输出与旧版完全一致。
@@ -50,7 +55,12 @@ func cleanFetch(ctx context.Context, req *mcp.CallToolRequest, params *CleanFetc
 	if budget <= 0 {
 		budget = 30 * time.Second
 	}
-	ctx, cancel := context.WithTimeout(ctx, budget)
+	workBudget := budget
+	if workBudget > cleanFetchCleanupReserve {
+		workBudget -= cleanFetchCleanupReserve
+	}
+	ctx, cancel := context.WithTimeout(ctx, workBudget)
+	trace.SetBudget(ctx, budget)
 	defer cancel()
 	started := time.Now()
 	count := 0
@@ -233,6 +243,7 @@ func fetchCleanPageWithAdmission(ctx context.Context, rawURL string) (string, er
 }
 
 func fetchCleanPage(ctx context.Context, rawURL string) (string, error) {
+	ctx = trace.WithLabel(ctx, fetchHostLabel(rawURL))
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -373,6 +384,17 @@ func fetchPageWithFallback(ctx context.Context, rawURL, mode string, remote []mc
 	default:
 		return local(ctx, rawURL)
 	}
+}
+
+// fetchHostLabel labels spans of one URL inside a batch. Without it the flat
+// snapshot interleaves two concurrent chains and cannot say which URL spent
+// the time.
+func fetchHostLabel(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
 }
 
 func isPDFURL(rawURL string) bool {

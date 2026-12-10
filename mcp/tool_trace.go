@@ -58,13 +58,13 @@ func finishToolTrace(tr *trace.Trace, result mcp.Result, err error) {
 	if isErr {
 		msg := errText(err, result)
 		log.WarnT("log.mcp.tool_trace_finished", "tool", tr.Tool(), "total", total.Round(time.Millisecond),
-			"err", msg, "trace", tr.Snapshot(30))
+			"err", msg, "trace", tr.SnapshotWithTail(30))
 		tr.Dump("finished", total, msg)
 		return
 	}
 	if total >= 10*time.Second {
 		log.InfoT("log.mcp.tool_trace_finished", "tool", tr.Tool(), "total", total.Round(time.Millisecond),
-			"err", "", "trace", tr.Snapshot(30))
+			"err", "", "trace", tr.SnapshotWithTail(30))
 	}
 	// The dump is opt-in; when enabled, record every call, not only slow ones.
 	tr.Dump("finished", total, "")

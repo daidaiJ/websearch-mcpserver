@@ -2,6 +2,27 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## v3.11.4 — 2026-12-10 (fetch budgets that hold: hub deadline, cleanup reserve, attributable trace)
+
+> This release fixes the two reasons a configured budget could still be exceeded. `mcp_hub.fetch_timeout_sec` was applied to each backend, so a three-backend cascade could stretch 10s to 30s. `cleanfetch.total_timeout_sec` was only a context deadline: after I/O cancellation, `session.Close()` and closing bookkeeping still ran past it, and a 30s budget measured 30.687s. The hub now shares one deadline across its backends, `cleanfetch` reserves 1s for cleanup and bounds session close at 200ms, and the trace writes `budget_ms` / `over_ms` / `cleanup` directly.
+
+### Fixed
+
+- **Hub-wide deadline**: `mcp_hub.fetch_timeout_sec` now bounds one hub fetch instead of each backend attempt. Parallel, exa and firecrawl share the same deadline, so 3×10s can no longer stack.
+- **Cleanfetch cleanup reserve**: 1 second of `total_timeout_sec` is reserved for session close, telemetry and the trace write; `session.Close()` waits at most 200ms, so an unresponsive close handshake cannot drag the wall clock past the budget.
+- **`fetch_top_n` boundary**: a budget cutoff now marks the span `/timeout` instead of looking like a normal finish.
+
+### Changed
+
+- **Trace budget fields**: each `trace_dump` line carries `budget_ms` and `over_ms`; the chain ends with `cleanup(Nms)`, attributing the gap between the span sum and the total.
+- **Batch URL labels**: every span in a batch `cleanfetch` carries its host prefix (for example `12pb.com:head_check`), keeping concurrent chains distinguishable.
+- **Per-backend spans**: each mcphub backend is traced separately, for example `12pb.com:mcphub:mcp_hub_parallel`, so the slow backend is explicit.
+
+### Upgrade notes
+
+- No migration. `mcp_hub.fetch_timeout_sec` now means the whole hub fetch: when the first backend is slow, fallbacks only get the remaining time. Increase it if a longer cascade window is needed.
+- The time available for fetching inside `cleanfetch.total_timeout_sec` drops by 1 second (29s by default) in exchange for a wall clock that stays inside the budget.
+
 ## v3.11.3 — 2026-12-10 (cleanfetch total budget, cancellation chain logs, fetch_top_n hard cutoff)
 
 > This release fixes `cleanfetch` having only per-request timeouts while the whole fallback chain could accumulate to minutes: `cleanfetch.total_timeout_sec` (default 30s) now caps one call across local webfetch/Jina, mcphub and provider fetch APIs. On failure, budget exhaustion or client cancellation, the log includes every completed stage with its duration. The `fetch_top_n` 20s budget is now a hard cutoff instead of waiting for unfinished fetch goroutines.

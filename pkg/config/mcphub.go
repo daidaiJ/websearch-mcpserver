@@ -18,7 +18,7 @@ type MCPHubConfig struct {
 	Enabled         *bool                `mapstructure:"enabled"`           // 默认启用
 	Strategy        string               `mapstructure:"strategy"`          // priority（默认）/ round-robin
 	TimeoutSec      int                  `mapstructure:"timeout_sec"`       // 单次搜索超时，默认 20s
-	FetchTimeoutSec int                  `mapstructure:"fetch_timeout_sec"` // 单次抓取超时，默认 45s
+	FetchTimeoutSec int                  `mapstructure:"fetch_timeout_sec"` // 整次 hub 抓取预算（含后端级联），默认 45s
 	CooldownSec     int                  `mapstructure:"cooldown_sec"`      // 失败冷却，默认 60s
 	MaxResults      int                  `mapstructure:"max_results"`       // 默认 10
 	MaxFetchChars   int                  `mapstructure:"max_fetch_chars"`   // 单个网页最多返回字符数，默认 200000
@@ -92,7 +92,7 @@ func (c MCPHubConfig) GetTimeout() time.Duration {
 	return time.Duration(c.TimeoutSec) * time.Second
 }
 
-// GetFetchTimeout 返回单次抓取超时。
+// GetFetchTimeout 返回整次 hub 抓取的预算；后端级联共享这份预算。
 func (c MCPHubConfig) GetFetchTimeout() time.Duration {
 	return time.Duration(c.FetchTimeoutSec) * time.Second
 }

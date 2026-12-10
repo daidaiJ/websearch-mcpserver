@@ -292,7 +292,7 @@ mcp_hub:
   enabled: true
   strategy: priority        # priority（默认）/ round-robin
   timeout_sec: 20           # 单次搜索超时
-  fetch_timeout_sec: 45     # 单次抓取超时
+  fetch_timeout_sec: 45     # 整次 hub fetch（含后端级联）
   cooldown_sec: 60          # 失败冷却
   max_results: 10
   max_fetch_chars: 200000

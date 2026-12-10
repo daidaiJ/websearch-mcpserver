@@ -25,6 +25,7 @@ import (
 	"websearch/pkg/search/core"
 	"websearch/pkg/search/provider"
 	"websearch/pkg/telemetry"
+	"websearch/pkg/trace"
 )
 
 // proxyMode 决定托管 server 如何使用代理。
@@ -585,6 +586,13 @@ func (h *Hub) Fetch(ctx context.Context, rawURL string) (string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	// fetchTimeout bounds one fetch, not one backend attempt: the fallback
+	// candidates share this deadline instead of each getting a fresh timeout.
+	if h.fetchTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, h.fetchTimeout)
+		defer cancel()
+	}
 	start := h.startIndex(true)
 	candidates, err := h.candidates(h.rotation, true, start)
 	if err != nil {
@@ -596,15 +604,17 @@ func (h *Hub) Fetch(ctx context.Context, rawURL string) (string, error) {
 			return "", ctx.Err()
 		}
 		started := time.Now()
+		end := trace.Begin(ctx, "mcphub:"+st.backend.Name())
 		text, err := st.backend.Fetch(ctx, rawURL, h.maxFetch)
-		if err == nil && strings.TrimSpace(text) != "" {
+		if err == nil && strings.TrimSpace(text) == "" {
+			err = emptyResultsError()
+		}
+		end(err)
+		if err == nil {
 			st.clearCooldown(true)
 			telemetry.RecordEventContext(ctx, telemetry.Event{Kind: "provider", Provider: st.backend.Name(),
 				Query: rawURL, Success: true, Duration: time.Since(started), ResultCount: 1})
 			return text, nil
-		}
-		if err == nil {
-			err = emptyResultsError()
 		}
 		if ctx.Err() != nil {
 			return "", ctx.Err()

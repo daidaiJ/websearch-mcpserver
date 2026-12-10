@@ -85,14 +85,21 @@ func (t *Trace) Dump(event string, total time.Duration, errMsg string) {
 	if w == nil {
 		return
 	}
-	line, err := json.Marshal(map[string]any{
+	fields := map[string]any{
 		"time":     time.Now().Format(time.RFC3339Nano),
 		"event":    event,
 		"tool":     t.tool,
 		"total_ms": total.Milliseconds(),
 		"error":    errMsg,
-		"trace":    t.Snapshot(50),
-	})
+		"trace":    t.SnapshotWithTail(50),
+	}
+	if budget := t.Budget(); budget > 0 {
+		fields["budget_ms"] = budget.Milliseconds()
+		if over := t.Overrun(total); over > 0 {
+			fields["over_ms"] = over.Milliseconds()
+		}
+	}
+	line, err := json.Marshal(fields)
 	if err != nil {
 		return
 	}

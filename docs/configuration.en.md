@@ -535,7 +535,7 @@ pdf_parser:
 #   enabled: true
 #   strategy: priority      # priority (default, stability first) / round-robin
 #   timeout_sec: 20
-#   fetch_timeout_sec: 45
+#   fetch_timeout_sec: 45   # one hub fetch across backends
 #   cooldown_sec: 60        # skip a failed server for this long
 #   max_results: 10
 #   max_fetch_chars: 200000 # truncate a single page beyond this many characters
@@ -789,6 +789,8 @@ dashboard:
 | `trace_dump.max_size_mb` | 20 | Max size per file (MB) |
 | `trace_dump.max_backups` | 5 | Number of rotated files to keep |
 | `trace_dump.max_age_days` | 7 | Retention days for rotated files |
+
+Each JSONL line carries `total_ms` and `trace`; when the call declares a budget it also has `budget_ms`, and `over_ms` is written when the total exceeds it. A trailing `cleanup(Nms)` in `trace` is the time after the last span (session close, telemetry, trace write); batch fetches prefix spans with the host so concurrent chains stay distinguishable.
 | `cleanfetch.max_fetch_size_mb` | 10 | HEAD pre-check threshold; also the per-result byte cap for `fetch_top_n` |
 | `cleanfetch.use_system_proxy` | false | Auto-use system proxy (env vars + Windows registry) |
 | `cleanfetch.auto_proxy` | true | Native cleanfetch/PDF fetches follow the global proxy; false = force direct (independent of the API-provider `proxy.api_providers` switch) |

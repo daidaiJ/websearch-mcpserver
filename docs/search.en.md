@@ -292,7 +292,7 @@ mcp_hub:
   enabled: true
   strategy: priority        # priority (default) / round-robin
   timeout_sec: 20
-  fetch_timeout_sec: 45
+  fetch_timeout_sec: 45     # one hub fetch across backends
   cooldown_sec: 60
   max_results: 10
   max_fetch_chars: 200000

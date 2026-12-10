@@ -612,7 +612,7 @@ log:
 #   enabled: true
 #   strategy: priority        # priority（默认，稳定优先）/ round-robin（跨请求轮转起始 server）
 #   timeout_sec: 20           # 单次搜索超时
-#   fetch_timeout_sec: 45     # 单次网页抓取超时
+#   fetch_timeout_sec: 45     # 整次 hub fetch（含后端级联）
 #   cooldown_sec: 60          # 失败冷却；期间跳过该 server，全部冷却时直接回退 Bing
 #   max_results: 10           # 单次搜索结果上限
 #   max_fetch_chars: 200000   # 单个网页正文最多返回字符数

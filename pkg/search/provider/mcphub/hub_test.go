@@ -11,6 +11,7 @@ import (
 
 	"websearch/pkg/config"
 	"websearch/pkg/search/core"
+	"websearch/pkg/trace"
 )
 
 type fakeCall struct {
@@ -569,6 +570,47 @@ func TestHubAllKeysCoolingSkipsUpstream(t *testing.T) {
 		if c.server == "parallel" {
 			t.Fatalf("全部 key 冷却中的 server 不得再打上游（旧 Next() 会下发失效 key）: %+v", fake.snapshot()[before:])
 		}
+	}
+}
+
+type blockingCaller struct {
+	mu    sync.Mutex
+	calls int
+}
+
+func (b *blockingCaller) Call(ctx context.Context, _ *server, _ string, _ map[string]any, _ time.Duration, _ string) (toolResult, error) {
+	b.mu.Lock()
+	b.calls++
+	b.mu.Unlock()
+	<-ctx.Done()
+	return toolResult{}, ctx.Err()
+}
+
+// TestHubFetchTotalTimeout 锁定 fetch_timeout_sec 的语义：它是一次 fetch 的总
+// 预算，不是每个后端各给一份。旧实现按后端计时，三个候选串起来可把 10s 放大
+// 到 30s 以上。
+func TestHubFetchTotalTimeout(t *testing.T) {
+	cfg := testConfig("parallel", "exa")
+	cfg.FetchTimeoutSec = 1
+	caller := &blockingCaller{}
+	h, err := newHub(cfg, nil, caller, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, tr := trace.With(context.Background(), "cleanfetch")
+	start := time.Now()
+	if _, err := h.Fetch(ctx, "https://example.com"); err == nil {
+		t.Fatal("expected the fetch to hit its budget")
+	}
+	elapsed := time.Since(start)
+	if elapsed > 1500*time.Millisecond {
+		t.Fatalf("hub fetch exceeded its 1s budget: %v", elapsed)
+	}
+	if caller.calls != 1 {
+		t.Fatalf("budget must stop the chain after the first backend, calls=%d", caller.calls)
+	}
+	if got := tr.Snapshot(10); !strings.Contains(got, "mcphub:mcp_hub_parallel(") {
+		t.Fatalf("backend span missing: %q", got)
 	}
 }
 

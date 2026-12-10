@@ -92,7 +92,7 @@ func (c *mcpCaller) Call(ctx context.Context, s *server, tool string, args map[s
 	if err != nil {
 		return toolResult{}, fmt.Errorf("%s: %s: %w", s.name, i18n.T("provider.mcphub.connect_failed"), err)
 	}
-	defer func() { _ = session.Close() }()
+	defer closeMCPSession(session)
 
 	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
@@ -104,6 +104,25 @@ func (c *mcpCaller) Call(ctx context.Context, s *server, tool string, args map[s
 	}
 	structured, _ := res.StructuredContent.(map[string]any)
 	return toolResult{Structured: structured, Text: text}, nil
+}
+
+// sessionCloseGrace bounds transport teardown. A canceled request can leave
+// the remote unable to answer the close handshake; without a bound that wait
+// lands after the budget and inflates the tool's wall clock.
+const sessionCloseGrace = 200 * time.Millisecond
+
+func closeMCPSession(s *mcp.ClientSession) {
+	done := make(chan struct{})
+	go func() {
+		_ = s.Close()
+		close(done)
+	}()
+	timer := time.NewTimer(sessionCloseGrace)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+	}
 }
 
 func contentText(content []mcp.Content) string {

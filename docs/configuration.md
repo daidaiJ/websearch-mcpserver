@@ -540,7 +540,7 @@ pdf_parser:
 #   enabled: true
 #   strategy: priority      # priority（默认，稳定优先）/ round-robin（跨请求轮转起始 server）
 #   timeout_sec: 20         # 单次搜索超时
-#   fetch_timeout_sec: 45   # 单次抓取超时
+#   fetch_timeout_sec: 45   # 整次 hub fetch（含后端级联）
 #   cooldown_sec: 60        # 失败冷却，期间跳过该 server
 #   max_results: 10
 #   max_fetch_chars: 200000 # 单页正文最大字符数，超出截断
@@ -779,6 +779,8 @@ dashboard:
 | `trace_dump.max_size_mb` | 20 | 单文件上限（MB） |
 | `trace_dump.max_backups` | 5 | 保留的历史文件数 |
 | `trace_dump.max_age_days` | 7 | 历史文件保留天数 |
+
+每行 JSONL 含 `total_ms`、`trace`；调用设置了预算时另有 `budget_ms`，超出预算时写 `over_ms`。`trace` 末尾的 `cleanup(Nms)` 是最后一个 span 之后的收尾耗时（session close、telemetry、trace 写入），批量抓取的 span 带 host 前缀以便区分并发链。
 | `cleanfetch.max_fetch_size_mb` | 10 | HEAD 预检阈值；也是 `fetch_top_n` 单条正文字节上限 |
 | `cleanfetch.use_system_proxy` | false | 自动使用系统代理（环境变量+注册表） |
 | `cleanfetch.auto_proxy` | true | 原生 cleanfetch/PDF 抓取自动跟随全局代理；false = 强制直连（不影响 API 供应商的 `proxy.api_providers`） |
