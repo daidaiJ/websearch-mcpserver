@@ -650,7 +650,7 @@ type CleanFetchConfig struct {
 	FileTTL         int    `mapstructure:"file_ttl_hours"`    // 文件保留时长（小时），默认 24
 	MaxInlineLines  int    `mapstructure:"max_inline_lines"`  // 内联返回最大行数（默认 100）
 	MaxInlineChars  int    `mapstructure:"max_inline_chars"`  // 内联返回最大字符数（默认 0 = 不限）
-	TimeoutSec      int    `mapstructure:"timeout_sec"`       // 单次请求超时（秒），默认 30
+	TimeoutSec      int    `mapstructure:"timeout_sec"`       // 单个 URL 整条抓取链预算（秒），默认 30
 	TotalTimeoutSec int    `mapstructure:"total_timeout_sec"` // 整个 cleanfetch 调用的总预算（秒），默认 30；覆盖本地与远端 fallback 链
 	MaxFetchSizeMB  int    `mapstructure:"max_fetch_size_mb"` // 最大抓取文件大小（MB），HEAD 预检用，默认 10
 	UseSystemProxy  bool   `mapstructure:"use_system_proxy"`  // 自动使用系统代理（默认 false）
@@ -677,6 +677,16 @@ func (c CleanFetchConfig) OutputTTL() time.Duration {
 // AutoProxyEnabled 报告原生 cleanfetch 是否自动跟随全局代理，默认开启。
 func (c CleanFetchConfig) AutoProxyEnabled() bool {
 	return c.AutoProxy == nil || *c.AutoProxy
+}
+
+// URLTimeout 返回单个 URL 整条抓取链的预算，未配置或非正数取默认 30s。
+// 这条链包括 HEAD 预检、本地 webfetch/Jina 与远端 mcphub/供应商 fallback；
+// 只限制其中一段会让各段超时相加。
+func (c CleanFetchConfig) URLTimeout() time.Duration {
+	if c.TimeoutSec > 0 {
+		return time.Duration(c.TimeoutSec) * time.Second
+	}
+	return 30 * time.Second
 }
 
 // TotalTimeout 返回整个 cleanfetch 调用的总预算，未配置或非正数取默认 30s。

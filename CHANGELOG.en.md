@@ -2,6 +2,20 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## v3.11.5 — 2026-12-10 (one budget for one URL's whole fetch chain)
+
+> v3.11.4 bounded the hub at one 10-second fetch, but the remote chain still moved on to TinyFish and other providers after the hub timed out. Two JS-heavy sites still measured 20.99 seconds: every stage had its own timeout, and the chain had no shared deadline. This release makes `cleanfetch.timeout_sec` cover one URL's whole chain (HEAD precheck + local + every remote fallback), with one budget per URL in a batch; `total_timeout_sec` remains the cap for the whole call.
+
+### Changed
+
+- **`cleanfetch.timeout_sec` semantics**: from "local webfetch single-request timeout" to "budget for one URL's whole fetch chain". Once a stage exhausts it, no further fallback starts, so hub 10s + provider 6s can no longer stack.
+- **Independent batch timing**: each URL in `urls` gets its own budget without starving the others; the batch as a whole is still capped by `total_timeout_sec`.
+
+### Upgrade notes
+
+- The remote fallback window for one URL tightens to `timeout_sec` (10 seconds in the production config). Raise that value for JS-heavy sites instead of only raising `mcp_hub.fetch_timeout_sec`.
+- No migration; the key is unchanged, only its scope.
+
 ## v3.11.4 — 2026-12-10 (fetch budgets that hold: hub deadline, cleanup reserve, attributable trace)
 
 > This release fixes the two reasons a configured budget could still be exceeded. `mcp_hub.fetch_timeout_sec` was applied to each backend, so a three-backend cascade could stretch 10s to 30s. `cleanfetch.total_timeout_sec` was only a context deadline: after I/O cancellation, `session.Close()` and closing bookkeeping still ran past it, and a 30s budget measured 30.687s. The hub now shares one deadline across its backends, `cleanfetch` reserves 1s for cleanup and bounds session close at 200ms, and the trace writes `budget_ms` / `over_ms` / `cleanup` directly.

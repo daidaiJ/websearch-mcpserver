@@ -2,6 +2,20 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## v3.11.5 — 2026-12-10（单个 URL 的整条抓取链预算）
+
+> v3.11.4 把 hub 的 10 秒收紧为整次 fetch 后，远端链仍会在 hub 超时后继续尝试 TinyFish 等供应商。用两个 JS 站点实测仍是 20.99 秒：每段都有自己的超时，整条链没有共享 deadline。本版让 `cleanfetch.timeout_sec` 覆盖单个 URL 的整条链（HEAD 预检 + 本地 + 全部远端 fallback），批量里每个 URL 各持一份，`total_timeout_sec` 仍是整次调用的上限。
+
+### 变更
+
+- **`cleanfetch.timeout_sec` 语义扩展**：从“本地 webfetch 单请求超时”改为“单个 URL 整条抓取链预算”。任一阶段耗尽后不再进入下一个 fallback，避免 hub 10s + 供应商 6s 相加。
+- **批量独立计时**：`urls` 里的每个 URL 各有一份预算，互不挤占；整批仍受 `total_timeout_sec` 约束。
+
+### 升级注意
+
+- 单 URL 的远端 fallback 窗口收紧到 `timeout_sec`（生产配置 10 秒）。JS 重站点需要更长渲染时间时调大该值，而不是只调 `mcp_hub.fetch_timeout_sec`。
+- 无需迁移；配置键不变，只改变其覆盖范围。
+
 ## v3.11.4 — 2026-12-10（fetch 预算闭环：hub 总时限、清理预留与可归因 trace）
 
 > 本版修复“配置了预算却仍能超”的两个根因：`mcp_hub.fetch_timeout_sec` 之前按后端各给一份，hub 依次级联三个后端时 10s 会放大到 30s；`cleanfetch.total_timeout_sec` 只是 context deadline，取消 I/O 后 `session.Close()` 与收尾统计仍在 deadline 之后执行，30s 预算实测到 30.687s。现在 hub 整次 fetch 共用一份预算，cleanfetch 预留 1s 收尾并给 session close 加 200ms 上限，trace 直接写出 `budget_ms` / `over_ms` / `cleanup`。

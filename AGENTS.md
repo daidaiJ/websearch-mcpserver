@@ -208,7 +208,7 @@ docker build -t websearch-mcpserver .
 
 ### 当前版本与未发布改动
 
-- 最新正式发布：`v3.11.4`（`mcp_hub.fetch_timeout_sec` 收紧为整次 hub fetch 共享预算、cleanfetch 预留 1s 收尾并把 session close 限到 200ms、trace 增加 `budget_ms`/`over_ms`/`cleanup` 与 host 前缀）；上一版 `v3.11.3` 落地 `cleanfetch.total_timeout_sec`、通用 `pkg/trace`、`trace_dump` 轮转与 `fetch_top_n` 硬截止。
+- 最新正式发布：`v3.11.5`（`cleanfetch.timeout_sec` 扩展为单个 URL 整条抓取链预算，批量每 URL 一份；`mcp_hub.fetch_timeout_sec` 收紧为整次 hub fetch；cleanfetch 预留 1s 收尾并把 session close 限到 200ms；trace 增加 `budget_ms`/`over_ms`/`cleanup` 与 host 前缀）；上一版 `v3.11.4` 落地 hub 总时限与清理预留。
 - `v3.11.2` 由 `v3.11.1` 之后的修复聚合：补抓预算不再继承网关 120s 死线；`sitefetch` 名单按 `proxy_state` 匹配（direct 失败持久化，代理可用时的瞬时失败走 TTL）；CLI `sitefetch list/add/remove/import`；相对 `blocklist_file` 统一按配置文件目录解析。
 - `v3.11.1` 的功能：CLI `validate` / `doctor`、Firecrawl / You.com 搜索源、LlamaParse CE 第二 PDF OCR 供应商、MCP 不可信内容边界与抓取来源元数据。
 - `v3.11.0` 之前的功能：React 控制中心、外挂 UI / `no_ui`、PR #35 / #36 / #37、额度热路径优化与 go-webfetch v0.3.0。

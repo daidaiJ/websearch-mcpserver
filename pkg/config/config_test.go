@@ -833,6 +833,22 @@ func TestCleanFetchTotalTimeout(t *testing.T) {
 	}
 }
 
+func TestCleanFetchURLTimeout(t *testing.T) {
+	cases := []struct {
+		sec  int
+		want time.Duration
+	}{
+		{0, 30 * time.Second},
+		{-1, 30 * time.Second},
+		{10, 10 * time.Second},
+	}
+	for _, tc := range cases {
+		if got := (CleanFetchConfig{TimeoutSec: tc.sec}).URLTimeout(); got != tc.want {
+			t.Errorf("TimeoutSec=%d → %v, 期望 %v", tc.sec, got, tc.want)
+		}
+	}
+}
+
 func TestCleanFetchAutoProxyEnabled(t *testing.T) {
 	if !(CleanFetchConfig{}).AutoProxyEnabled() {
 		t.Fatal("auto_proxy must default to true")

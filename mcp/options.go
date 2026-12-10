@@ -168,6 +168,7 @@ func applyEverything(conf config.Config) error {
 
 func applyWebFetch(conf config.Config) error {
 	cleanFetchTotalBudget = conf.CleanFetch.TotalTimeout()
+	cleanFetchURLBudget = conf.CleanFetch.URLTimeout()
 	siteFetchGitHub = sitefetch.NewGitHubFetcher(conf.GitHub.EffectiveTokenList())
 	if err := sitefetch.Configure(
 		config.ResolvePath(conf.SiteFetch.BlocklistFile),
@@ -296,6 +297,7 @@ func ensureWebFetch() bool {
 	webfetchInst = f
 	cleanFetchMaxSizeMB = webfetchLazyCfg.CleanFetch.MaxFetchSizeMB
 	cleanFetchTotalBudget = webfetchLazyCfg.CleanFetch.TotalTimeout()
+	cleanFetchURLBudget = webfetchLazyCfg.CleanFetch.URLTimeout()
 	pdfMaxPages = webfetchLazyCfg.PDFParser.GetMaxPages()
 	pdfMineruPageLimit = webfetchLazyCfg.PDFParser.GetMinerUPageLimit()
 	pdfMineruPageBatch = webfetchLazyCfg.PDFParser.GetMinerUPageBatchSize()

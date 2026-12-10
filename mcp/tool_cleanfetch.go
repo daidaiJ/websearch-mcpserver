@@ -117,8 +117,20 @@ func cleanFetch(ctx context.Context, req *mcp.CallToolRequest, params *CleanFetc
 		return nil, nil, errors.New(i18n.T("tool.cleanfetch.batch_too_large", "Max", maxBatchFetchURLs, "Count", len(urls)))
 	}
 
+	urlBudget := cleanFetchURLBudget
+	if urlBudget <= 0 {
+		urlBudget = 30 * time.Second
+	}
+	// One URL is one budget: HEAD precheck, local fetch and every remote
+	// fallback share it. Per-stage timeouts alone let the chain sum.
+	fetchOne := func(rawURL string) (string, error) {
+		urlCtx, cancel := context.WithTimeout(ctx, urlBudget)
+		defer cancel()
+		return fetchCleanPageWithAdmission(urlCtx, rawURL)
+	}
+
 	if len(urls) == 1 {
-		text, err := fetchCleanPageWithAdmission(ctx, urls[0])
+		text, err := fetchOne(urls[0])
 		if err != nil {
 			return nil, nil, err
 		}
@@ -135,7 +147,7 @@ func cleanFetch(ctx context.Context, req *mcp.CallToolRequest, params *CleanFetc
 		wg.Add(1)
 		go func(i int, u string) {
 			defer wg.Done()
-			text, err := fetchCleanPageWithAdmission(ctx, u)
+			text, err := fetchOne(u)
 			items[i] = batchItem{text: text, err: err}
 		}(i, u)
 	}

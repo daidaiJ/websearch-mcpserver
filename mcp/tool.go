@@ -107,6 +107,7 @@ var (
 	smartSearchConf       config.SmartSearchConfig
 	cleanFetchMaxSizeMB   int
 	cleanFetchTotalBudget time.Duration
+	cleanFetchURLBudget   time.Duration
 	pdfMaxPages           int
 	// MinerU 本地裁切路径的分批与预算参数（0 值语义见 config.PDFParserConfig）。
 	pdfMineruPageLimit  int
