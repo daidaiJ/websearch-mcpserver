@@ -243,7 +243,7 @@ docker build -t websearch-mcpserver .
 
 ### 发布红线
 
-- tag 必须 annotated（Release 正文取 tag message），message 必须中英双语：先中文摘要，再 `## English` 英文摘要；只写单语会让 Release 页缺一半读者。预览版仅 `vX.Y.Z-preview.N`，不进正式 CHANGELOG / GHCR / MCP Registry。
+- tag 必须 annotated（Release 正文取 tag message），message 必须中英双语：先中文摘要，再 `## English` 英文摘要；只写单语会让 Release 页缺一半读者。**用 `git tag -a vX.Y.Z -F notes.md --cleanup=verbatim` 创建**：默认 `strip` 会把以 `#` 开头的 `## English` 当注释删掉，release 门控会直接失败。预览版仅 `vX.Y.Z-preview.N`，不进正式 CHANGELOG / GHCR / MCP Registry。
 - `-registry` 独立 tag、钉同一 commit、不与版本 tag 同推；同版本不可复用，duplicate 走幂等分支并显式 warning；回收流程 base + registry 双删后重打。
 - `-npm` 独立 tag，六包按平台包 → CLI → dsh 顺序发；OIDC trusted publishing，勿改回 `workflow_call`。
 - 含中文断言的测试包加 `zz_lang_pin_test.go`；改 i18n 后必须用 `LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 go test -short ./...` 复验。
