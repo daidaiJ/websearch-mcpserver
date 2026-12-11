@@ -462,7 +462,7 @@ pdf_parser:
 # smartsearch:
 #   max_size: 10          # Global max results (truncated by score), 0 = unlimited
 #   fetch_top_n: 0        # Server-side default body-fetch count (applies when the agent omits fetch_top_n), 0 = no fetch, 1-5 = fetch top N
-#   fetch_top_n_timeout_sec: 20 # Total body-fetch budget in seconds (default 20); keeps snippets on timeout, always capped by the parent ctx
+#   fetch_top_n_timeout_sec: 20 # Total body-fetch budget in seconds (default 20); shared by batch queries, keeps snippets on timeout, always capped by the parent ctx
 #   show_meta: true       # Show engine source and relevance score in output (default true)
 #   enhance: true         # Local scoring enhancement (RRF fusion + lexical alignment + domain quality + boosts + threshold), default true
 #   primary_source_boost: true # Official primary-source boost for data/statistics intents (FirstData-style authority tiers), default true
@@ -824,7 +824,7 @@ Each JSONL line carries `total_ms` and `trace`; when the call declares a budget 
 | `pdf_parser.pdfium.mode` | fallback | fallback=try PDFium once after the built-in parser fails; primary=PDFium first (experimental), then the built-in parser |
 | `smartsearch.show_meta` | true | Show engine source and relevance score in output |
 | `smartsearch.fetch_top_n` | 0 | Server-side default body-fetch count (applies when the agent omits `fetch_top_n`); default 0 = no fetch (same as before), 1-5 = one search returns full text (API engines use the fast path, web engines fetch internally) |
-| `smartsearch.fetch_top_n_timeout_sec` | 20 | Total body-fetch budget in seconds for `fetch_top_n`; keeps snippets on timeout and is always capped by the parent ctx. Lower = faster return, higher = more time for slow sites |
+| `smartsearch.fetch_top_n_timeout_sec` | 20 | Total body-fetch budget in seconds for `fetch_top_n`; batch queries share one budget, snippets are kept on timeout and the parent ctx always caps it. Lower = faster return, higher = more time for slow sites |
 | `smartsearch.enhance` | true | Local scoring enhancement |
 | `smartsearch.primary_source_boost` | true | Official primary-source boost for data/statistics intents (FirstData-style authority tiers: `.gov`/`.gov.cn`, World Bank, IMF, etc.); false disables this branch |
 | `smartsearch.relevance_threshold` | 0.05 | Relevance threshold after enhancement |

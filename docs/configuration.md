@@ -470,7 +470,7 @@ pdf_parser:
 # smartsearch:
 #   max_size: 10          # 全局最大结果数（按 score 排序后截断），0 = 不限
 #   fetch_top_n: 0        # 服务端默认抓取正文条数（agent 未传 fetch_top_n 时生效），0 = 不抓取，1-5 = 抓前 N 条
-#   fetch_top_n_timeout_sec: 20 # 正文补抓总预算（秒），默认 20；超预算保留摘要，始终与父 ctx 取更短者
+#   fetch_top_n_timeout_sec: 20 # 正文补抓总预算（秒），默认 20；批量查询共用同一份，超预算保留摘要，始终与父 ctx 取更短者
 #   show_meta: true       # 输出中显示引擎来源和相关性分数（默认 true）
 #   enhance: true         # 本地评分增强（RRF 融合 + 词汇对齐 + 域名品质 + 多层 Boost + 阀值过滤），默认 true
 #   primary_source_boost: true # 数据/统计意图下的官方一手源加分（FirstData 式权威层级），默认 true
@@ -814,7 +814,7 @@ dashboard:
 | `pdf_parser.pdfium.mode` | fallback | fallback=本地库失败后试一次 PDFium；primary=优先 PDFium（实验性），失败后回退本地库 |
 | `smartsearch.show_meta` | true | 输出中显示引擎来源和相关性分数 |
 | `smartsearch.fetch_top_n` | 0 | 服务端默认抓取正文条数（agent 未传 `fetch_top_n` 参数时生效）；默认 0 = 与旧版一致不抓取，1-5 = 一次搜索即含正文（API 引擎走原文传参快速路径，网页引擎内部抓取） |
-| `smartsearch.fetch_top_n_timeout_sec` | 20 | `fetch_top_n` 正文补抓总预算（秒）；超预算保留摘要，始终与父 ctx 取更短者；调小可更快返回，调大给慢站点更多时间 |
+| `smartsearch.fetch_top_n_timeout_sec` | 20 | `fetch_top_n` 正文补抓总预算（秒）；批量查询共用同一份预算，超预算保留摘要，始终与父 ctx 取更短者；调小可更快返回，调大给慢站点更多时间 |
 | `smartsearch.enhance` | true | 本地评分增强 |
 | `smartsearch.primary_source_boost` | true | 数据/统计意图下的官方一手源加分（FirstData 式权威层级，`.gov`/`.gov.cn`、世界银行、IMF 等）；false = 关闭该分支 |
 | `smartsearch.relevance_threshold` | 0.05 | 增强后相关性阀值 |

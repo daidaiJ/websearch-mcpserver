@@ -115,6 +115,44 @@ func TestDoSmartSearchBatch(t *testing.T) {
 	}
 }
 
+// TestSmartSearchBatchSharesFetchBudget 验证批量查询共用一份 fetch_top_n 预算：
+// 第一条查询耗尽预算后，后续查询不能再各起一份 20s 窗口，否则 5 条 deep
+// 查询会把一次工具调用拖到 100 秒。
+func TestSmartSearchBatchSharesFetchBudget(t *testing.T) {
+	initTestLogger()
+	restoreGlobals(t)
+	cacheInst, summarizerInst, academicSearcher, fallbackSearch = nil, nil, nil, nil
+	smartSearchConf = config.SmartSearchConfig{FetchTopNBudgetSec: 1}
+
+	oldFetch := fetchTopNPage
+	fetchTopNPage = func(ctx context.Context, _ string) (pageContent, error) {
+		<-ctx.Done()
+		return pageContent{}, ctx.Err()
+	}
+	t.Cleanup(func() { fetchTopNPage = oldFetch })
+
+	searchapi = &mockSearch{name: "mock", results: []search.SearchResult{
+		{Title: "a", Url: "https://a.example/x", Content: "snip-a"},
+		{Title: "b", Url: "https://b.example/x", Content: "snip-b"},
+		{Title: "c", Url: "https://c.example/x", Content: "snip-c"},
+	}}
+
+	started := time.Now()
+	res, _, err := doSmartSearch(context.Background(), nil, smartSearchRequest{Queries: []string{"q1", "q2"}, Depth: "deep"})
+	elapsed := time.Since(started)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := callToolText(res)
+	if !strings.Contains(text, "q1") || !strings.Contains(text, "q2") {
+		t.Fatalf("batch output missing sections: %q", text)
+	}
+	// 共享预算下总耗时约为 1s；若每条查询各自重置预算则约为 2s。
+	if elapsed > 1700*time.Millisecond {
+		t.Fatalf("batch refetch budget reset per query: elapsed=%v", elapsed)
+	}
+}
+
 func TestSmartSearchBatchOverMCP(t *testing.T) {
 	srv := newMCPHTTPTestServer(t, config.Config{MCPStateless: true})
 	searchapi = &mockSearch{name: "mock", results: []search.SearchResult{{Title: "hit", Url: "https://example.com"}}}

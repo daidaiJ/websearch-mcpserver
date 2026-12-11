@@ -60,14 +60,15 @@ func doSmartSearch(ctx context.Context, req *mcp.CallToolRequest, request smartS
 	}
 
 	months := effectiveTimeRangeMonths(request.TimeRange)
+	fetchBudget := newFetchBudget(smartSearchConf.FetchTopNTimeout())
 	if len(queries) == 1 {
-		out, err := searchOne(ctx, req, queries[0], request.Intent, months, fetchTopN, contentBudget, filter, web, academic, true)
+		out, err := searchOne(ctx, req, queries[0], request.Intent, months, fetchTopN, contentBudget, filter, web, academic, true, fetchBudget)
 		if err != nil {
 			return nil, nil, err
 		}
 		return textResult(out.text), nil, nil
 	}
-	return searchBatch(ctx, req, queries, request.Intent, months, fetchTopN, contentBudget, filter, web, academic)
+	return searchBatch(ctx, req, queries, request.Intent, months, fetchTopN, contentBudget, filter, web, academic, fetchBudget)
 }
 
 func normalizeQueries(query string, queries []string) ([]string, error) {
@@ -224,7 +225,7 @@ type smartSearchOutcome struct {
 	warning  error
 }
 
-func searchOne(ctx context.Context, req *mcp.CallToolRequest, query, intent string, months, fetchTopN, contentBudget int, filter searchcore.DomainFilter, web, academic, record bool) (out smartSearchOutcome, err error) {
+func searchOne(ctx context.Context, req *mcp.CallToolRequest, query, intent string, months, fetchTopN, contentBudget int, filter searchcore.DomainFilter, web, academic, record bool, fetchBudget *fetchBudget) (out smartSearchOutcome, err error) {
 	started := time.Now()
 	if record {
 		defer func() {
@@ -260,7 +261,7 @@ func searchOne(ctx context.Context, req *mcp.CallToolRequest, query, intent stri
 	}
 	if web {
 		webResult, _, webErr = doWebSearch(ctx, req, query, intent, months, &fetchTopN,
-			withMaxContentChars(contentBudget), withDomainFilter(filter), withSearchStats(&webStats), withoutToolEvent())
+			withMaxContentChars(contentBudget), withDomainFilter(filter), withSearchStats(&webStats), withoutToolEvent(), withFetchBudget(fetchBudget))
 	}
 	wg.Wait()
 
@@ -329,7 +330,7 @@ func recordSmartSearchToolEvent(ctx context.Context, query, provider string, suc
 	})
 }
 
-func searchBatch(ctx context.Context, req *mcp.CallToolRequest, queries []string, intent string, months, fetchTopN, contentBudget int, filter searchcore.DomainFilter, web, academic bool) (*mcp.CallToolResult, any, error) {
+func searchBatch(ctx context.Context, req *mcp.CallToolRequest, queries []string, intent string, months, fetchTopN, contentBudget int, filter searchcore.DomainFilter, web, academic bool, fetchBudget *fetchBudget) (*mcp.CallToolResult, any, error) {
 	started := time.Now()
 	requestID := telemetry.RequestID(ctx)
 	if requestID == "" {
@@ -348,7 +349,7 @@ func searchBatch(ctx context.Context, req *mcp.CallToolRequest, queries []string
 		allCache = true
 	)
 	for _, query := range queries {
-		out, err := searchOne(ctx, req, query, intent, months, fetchTopN, contentBudget, filter, web, academic, false)
+		out, err := searchOne(ctx, req, query, intent, months, fetchTopN, contentBudget, filter, web, academic, false, fetchBudget)
 		if err != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", query, err))
 			causes = append(causes, err)

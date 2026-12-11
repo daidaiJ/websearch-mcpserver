@@ -342,7 +342,7 @@ mcp_hub:
 | `depth` | string | ❌ | 检索深度预设：`fast`（不抓正文）/ `balanced`（默认，沿用 `fetch_top_n`）/ `deep`（默认抓前 3 条正文并启用 24000 字符预算）；显式 `fetch_top_n` / `max_chars` 优先。仅作用于 web 来源正文 |
 | `sources` | string[] | ❌ | 来源类型：`web`（默认）/ `academic`；可同时指定，`academic` 需 `academic.enabled=true` |
 | `max_chars` | int | ❌ | 本次调用的网页正文总字符预算，所有 web 结果共享；不传或 `0` 表示不额外裁剪。超出时按结果顺序分配：排名靠前的结果优先保留正文，每条至少保留 200 字符（预算极小时从首条开始分配），尾部截断并提示用 `cleanfetch` 读取全文。仅作用于 web 来源 |
-| `fetch_top_n` | int | ❌ | 正文抓取模式：不传时与旧版一致，只返回引擎/供应商自带内容（服务端 `smartsearch.fetch_top_n` 可改默认，默认 `0` 不抓）；传 `0` 表示只要标题摘要和 URL；传 `1-5` 表示为前 N 条获取页面原文——支持原文传参的 API 引擎（Tavily/Exa/豆包）直接走快速路径，网页引擎内部抓取（无需 `cleanfetch.enabled`，webfetch 惰性初始化）；已有足量正文的条目自动跳过；抓取被反爬防护（JS 挑战/WAF）拦截时在该条结果上显式标注；跟随重定向时正文前补一行最终地址 |
+| `fetch_top_n` | int | ❌ | 正文抓取模式：不传时与旧版一致，只返回引擎/供应商自带内容（服务端 `smartsearch.fetch_top_n` 可改默认，默认 `0` 不抓）；传 `0` 表示只要标题摘要和 URL；传 `1-5` 表示为前 N 条获取页面原文——支持原文传参的 API 引擎（Tavily/Exa/豆包）直接走快速路径，网页引擎内部抓取（无需 `cleanfetch.enabled`，webfetch 惰性初始化）；已有足量正文的条目自动跳过；抓取被反爬防护（JS 挑战/WAF）拦截时在该条结果上显式标注；跟随重定向时正文前补一行最终地址；批量 `queries` 共用同一份正文补抓预算 |
 | `include_domains` | string[] | ❌ | 只保留这些域名（含子域）的 web 结果，最多 20 条；`example.com`、`www.example.com`、`*.example.com` 与完整 URL 都按 host 归一化。为空表示不设白名单；与 `exclude_domains` 冲突时排除优先。过滤在正文抓取与结果截断前执行 |
 | `exclude_domains` | string[] | ❌ | 排除这些域名（含子域）的 web 结果，最多 20 条；写法同 `include_domains`。优先级高于白名单，被排除的结果不参与 `fetch_top_n` 抓取。仅作用于 web 来源 |
 

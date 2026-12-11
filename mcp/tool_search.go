@@ -68,6 +68,7 @@ type webSearchOptions struct {
 	recordEvent     bool
 	stats           *webSearchStats
 	domainFilter    searchcore.DomainFilter
+	fetchBudget     *fetchBudget
 }
 
 type webSearchOption func(*webSearchOptions)
@@ -92,6 +93,13 @@ func withSearchStats(stats *webSearchStats) webSearchOption {
 // per-engine truncation; the tool layer re-applies it for non-hybrid engines.
 func withDomainFilter(filter searchcore.DomainFilter) webSearchOption {
 	return func(o *webSearchOptions) { o.domainFilter = filter }
+}
+
+// withFetchBudget shares one fetch_top_n deadline across the queries of a
+// single tool call. Without it each batch query starts a fresh budget, so a
+// five-query deep search can spend five times the configured limit.
+func withFetchBudget(budget *fetchBudget) webSearchOption {
+	return func(o *webSearchOptions) { o.fetchBudget = budget }
 }
 
 // doWebSearch 通用网页搜索逻辑。
@@ -166,7 +174,7 @@ func doWebSearch(ctx context.Context, req *mcp.CallToolRequest, query, intent st
 				if parseErr == nil && !hasTransientResultFiles(results) {
 					cacheHit = true
 					resultCount = len(results)
-					results = enrichFetchedTopN(ctx, req, results, n)
+					results = enrichFetchedTopN(ctx, req, results, n, opts.fetchBudget)
 					results = applyContentBudget(results, opts.maxContentChars)
 					// 缓存命中不带诊断：失败清单不写入缓存（与学术搜索同策略）
 					return finishWebSearch(ctx, req, query, intent, cacheQuery, results, nil, 0, cacheProvenance(rec.CreatedAt), requestCache)
@@ -257,7 +265,7 @@ func doWebSearch(ctx context.Context, req *mcp.CallToolRequest, query, intent st
 		return nil, nil, fmt.Errorf("%s", msg)
 	}
 
-	results = enrichFetchedTopN(ctx, req, results, n)
+	results = enrichFetchedTopN(ctx, req, results, n, opts.fetchBudget)
 	results = applyContentBudget(results, opts.maxContentChars)
 	resultCount = len(results)
 	return finishWebSearch(ctx, req, query, intent, cacheQuery, results, responseDiagnostics(diag, haveDiag), cacheTTLForMonths(timeRangeMonths), provenance{retrievedAt: time.Now()}, requestCache)
@@ -788,11 +796,44 @@ func truncateFetchContent(body string) string {
 	return body[:limit] + "\n\n" + i18n.T("tool.search.body_truncated")
 }
 
-func enrichFetchedTopN(ctx context.Context, req *mcp.CallToolRequest, results []search.SearchResult, n int) []search.SearchResult {
+// fetchTopNPage is the body fetcher used by fetch_top_n; tests replace it.
+var fetchTopNPage pageFetcher = fetchPageContent
+
+// fetchBudget owns one wall-clock deadline for every fetch_top_n stage in a
+// tool call. The clock starts when the first query reaches the fetch stage, so
+// search time does not shrink the configured body-fetch window, and later
+// batch queries reuse the remaining time instead of resetting the budget.
+type fetchBudget struct {
+	mu       sync.Mutex
+	budget   time.Duration
+	deadline time.Time
+}
+
+func newFetchBudget(budget time.Duration) *fetchBudget {
+	return &fetchBudget{budget: budget}
+}
+
+func (b *fetchBudget) context(parent context.Context) (context.Context, context.CancelFunc) {
+	if b == nil {
+		b = newFetchBudget(smartSearchConf.FetchTopNTimeout())
+	}
+	if b.budget <= 0 {
+		return context.WithCancel(parent)
+	}
+	b.mu.Lock()
+	if b.deadline.IsZero() {
+		b.deadline = time.Now().Add(b.budget)
+	}
+	deadline := b.deadline
+	b.mu.Unlock()
+	return context.WithDeadline(parent, deadline)
+}
+
+func enrichFetchedTopN(ctx context.Context, req *mcp.CallToolRequest, results []search.SearchResult, n int, budget *fetchBudget) []search.SearchResult {
 	if n <= 0 {
 		return results
 	}
-	fetchCtx, cancel := context.WithTimeout(ctx, smartSearchConf.FetchTopNTimeout())
+	fetchCtx, cancel := budget.context(ctx)
 	defer cancel()
 	end := trace.Begin(ctx, "fetch_top_n")
 	defer func() { end(fetchCtx.Err()) }()
@@ -803,7 +844,7 @@ func enrichFetchedTopN(ctx context.Context, req *mcp.CallToolRequest, results []
 	}
 	notifier := newProgressNotifier(req, limit)
 	notifier.list(ctx, "search", searchProgressItems(results, limit))
-	return enrichTopN(fetchCtx, results, n, fetchPageContent, func(u fetchUpdate) {
+	return enrichTopN(fetchCtx, results, n, fetchTopNPage, func(u fetchUpdate) {
 		notifier.item(ctx, fetchProgressItem(u.Index, u.Result, u.OK, u.Err))
 	})
 }
