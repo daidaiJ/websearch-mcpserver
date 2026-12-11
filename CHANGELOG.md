@@ -2,6 +2,20 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## v3.11.7 — 2026-12-11（进度推送与抓取等待解耦）
+
+> 进度通知原先在 `enrichTopN` 的收集器和批量 `cleanfetch` 的 goroutine 里同步写客户端，客户端写阻塞时会把工具调用拖在 `wg.Wait()` 上，抓取预算到点也无法返回。本版把通知投递移出等待路径。
+
+### 修复
+
+- **异步进度队列**：`progressNotifier` 改为容量 16 的有界队列加单个写协程；`list` / `item` 只入队并立即返回，每次发送 2 秒超时，队列满时丢弃通知而不阻塞工具调用。
+- **交付顺序**：`smartsearch` 在启动 `fetch_top_n` 之前先推送搜索清单，抓取结果按完成顺序推送；批量 `cleanfetch` 同样先推送 URL 清单，再逐条推送正文。
+- **回归测试**：新增 `TestProgressEnqueueDoesNotBlockOnStuckWriter`，验证写协程卡住时 8 次入队在 200ms 内完成。
+
+### 升级注意
+
+- 无需改配置；进度通知仍是尽力投递，慢客户端可能丢失中间通知，最终结果不受影响。
+
 ## v3.11.6 — 2026-12-10（fetch 墙钟边界、hub 扇出与增量交付）
 
 > v3.11.5 把每个 URL 的抓取链收紧到 `timeout_sec` 后，实测 10 秒配置仍得到 10.70 秒：MCP SDK 在 context 到期后会同步发送 `notifications/cancelled` 并等待它完成（SDK 给这条通知最多 5 秒），处理函数因此停在 deadline 之后。本版把预算到点变成真正的墙钟边界，并让 hub 候选并发、多条目增量交付。

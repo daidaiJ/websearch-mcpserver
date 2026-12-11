@@ -2,6 +2,20 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## v3.11.7 — 2026-12-11 (progress delivery decoupled from the fetch wait path)
+
+> Progress notifications were written to the client synchronously from `enrichTopN`'s collector and the batch `cleanfetch` goroutines. A stuck client write kept the tool call waiting in `wg.Wait()`, so the fetch budget could expire without the call returning. This release moves notification delivery off the wait path.
+
+### Fixes
+
+- **Async progress queue**: `progressNotifier` now uses a bounded queue of 16 items plus a single writer goroutine. `list` / `item` enqueue and return immediately; each send has a 2-second timeout, and a full queue drops notifications instead of blocking the tool call.
+- **Delivery order**: `smartsearch` publishes the search list before starting `fetch_top_n`, then publishes fetched items in completion order. Batch `cleanfetch` likewise publishes the URL list first, then each body.
+- **Regression test**: added `TestProgressEnqueueDoesNotBlockOnStuckWriter`, which verifies eight enqueues finish within 200ms while the writer is stuck.
+
+### Upgrade notes
+
+- No configuration changes. Progress notifications remain best-effort: a slow client may miss intermediate notifications, while the final result is unaffected.
+
 ## v3.11.6 — 2026-12-10 (fetch wall-clock boundary, hub fan-out and incremental delivery)
 
 > v3.11.5 tightened each URL's fetch chain to `timeout_sec`, but a 10-second config still measured 10.70 seconds: after the context deadline the MCP SDK synchronously sends `notifications/cancelled` and waits for it (the SDK allows up to 5 seconds), so the handler returned after the deadline. This release makes the deadline a real wall-clock boundary, races the hub candidates, and delivers multi-item results incrementally.
