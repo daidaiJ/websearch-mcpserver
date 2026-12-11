@@ -147,12 +147,13 @@ func cleanFetch(ctx context.Context, req *mcp.CallToolRequest, params *CleanFetc
 		return textResult(text), nil, nil
 	}
 
-	notifier := newProgressNotifier(req, len(urls))
+	notifier := newProgressNotifier(ctx, req, len(urls))
+	defer notifier.Close()
 	pending := make([]progressItem, len(urls))
 	for i, u := range urls {
 		pending[i] = progressItem{Index: i + 1, URL: u, Status: "pending"}
 	}
-	notifier.list(ctx, "urls", pending)
+	notifier.list("urls", pending)
 
 	type batchItem struct {
 		text string
@@ -166,7 +167,7 @@ func cleanFetch(ctx context.Context, req *mcp.CallToolRequest, params *CleanFetc
 			defer wg.Done()
 			text, err := fetchOne(u)
 			items[i] = batchItem{text: text, err: err}
-			notifier.item(ctx, cleanFetchProgressItem(i, u, text, err))
+			notifier.item(cleanFetchProgressItem(i, u, text, err))
 		}(i, u)
 	}
 	wg.Wait()

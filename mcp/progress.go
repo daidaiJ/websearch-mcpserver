@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"websearch/pkg/search/core"
 
@@ -40,25 +42,88 @@ type progressPayload struct {
 // session (the SSE stream in streamable HTTP). Clients that do not set a
 // progress token cannot be addressed; the notifier is nil and every method is
 // a no-op.
+const (
+	progressQueueSize   = 16
+	progressSendTimeout = 2 * time.Second
+)
+
 type progressNotifier struct {
-	mu    sync.Mutex
-	total int
-	done  int
-	send  func(context.Context, int, int, string)
+	total      int
+	send       func(context.Context, int, int, string)
+	base       context.Context
+	queue      chan progressMessage
+	writerDone chan struct{}
+	sent       atomic.Int64
+	closeOnce  sync.Once
 }
 
-func newProgressNotifier(req *mcp.CallToolRequest, total int) *progressNotifier {
+type progressMessage struct {
+	done    int
+	total   int
+	message string
+}
+
+func newProgressNotifier(ctx context.Context, req *mcp.CallToolRequest, total int) *progressNotifier {
 	if req == nil || req.Session == nil || req.Params == nil || req.Params.GetProgressToken() == nil {
 		return nil
 	}
-	return &progressNotifier{total: total, send: func(ctx context.Context, done, total int, message string) {
-		notifyProgress(ctx, req, float64(done), float64(total), message)
-	}}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	n := &progressNotifier{
+		total:      total,
+		base:       context.WithoutCancel(ctx),
+		queue:      make(chan progressMessage, progressQueueSize),
+		writerDone: make(chan struct{}),
+	}
+	n.send = func(sendCtx context.Context, done, total int, message string) {
+		notifyProgress(sendCtx, req, float64(done), float64(total), message)
+	}
+	go n.run()
+	return n
+}
+
+func (n *progressNotifier) run() {
+	defer close(n.writerDone)
+	for msg := range n.queue {
+		sendCtx, cancel := context.WithTimeout(n.base, progressSendTimeout)
+		n.send(sendCtx, msg.done, msg.total, msg.message)
+		cancel()
+	}
+}
+
+// enqueue never waits for the client. Progress is advisory: when the bounded
+// queue is full the newest item is dropped, and the final CallToolResult still
+// carries every body. The writer absorbs a blocked SSE write, so fetch
+// goroutines and the result collector never sit on the client.
+func (n *progressNotifier) enqueue(done int, message string) {
+	select {
+	case n.queue <- progressMessage{done: done, total: n.total, message: message}:
+	default:
+	}
+}
+
+// Close stops accepting notifications. Queued messages drain in the
+// background; the handler does not wait for delivery.
+func (n *progressNotifier) Close() {
+	if n == nil {
+		return
+	}
+	n.closeOnce.Do(func() { close(n.queue) })
+}
+
+// Wait blocks until the writer has drained the queue. Tests use it; request
+// handlers call Close and return without waiting.
+func (n *progressNotifier) Wait() {
+	if n == nil {
+		return
+	}
+	<-n.writerDone
 }
 
 // list publishes the fixed item set before any fetch starts, so the client can
 // render search snippets without waiting for the slowest URL.
-func (n *progressNotifier) list(ctx context.Context, phase string, items []progressItem) {
+func (n *progressNotifier) list(phase string, items []progressItem) {
 	if n == nil || len(items) == 0 {
 		return
 	}
@@ -66,14 +131,12 @@ func (n *progressNotifier) list(ctx context.Context, phase string, items []progr
 	if err != nil {
 		return
 	}
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	n.send(ctx, 0, n.total, string(message))
+	n.enqueue(0, string(message))
 }
 
-// item publishes one completed fetch. Serialized so notifications keep the
-// completion order even when fetches finish in parallel.
-func (n *progressNotifier) item(ctx context.Context, item progressItem) {
+// item publishes one completed fetch. The counter follows enqueue order, which
+// is completion order when fetches finish in parallel.
+func (n *progressNotifier) item(item progressItem) {
 	if n == nil {
 		return
 	}
@@ -81,10 +144,7 @@ func (n *progressNotifier) item(ctx context.Context, item progressItem) {
 	if err != nil {
 		return
 	}
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	n.done++
-	n.send(ctx, n.done, n.total, string(message))
+	n.enqueue(int(n.sent.Add(1)), string(message))
 }
 
 func searchProgressItems(results []core.SearchResult, limit int) []progressItem {

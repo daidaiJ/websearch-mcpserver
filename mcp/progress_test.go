@@ -16,11 +16,12 @@ import (
 func TestProgressNotificationsCarrySearchThenFetchItems(t *testing.T) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "progress-test", Version: "1"}, nil)
 	mcp.AddTool(server, &mcp.Tool{Name: "probe"}, func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-		notifier := newProgressNotifier(req, 2)
-		notifier.list(ctx, "search", []progressItem{
+		notifier := newProgressNotifier(ctx, req, 2)
+		defer notifier.Close()
+		notifier.list("search", []progressItem{
 			{Index: 1, Title: "First", URL: "https://example.com/1", Score: 0.9, Status: "pending", Snippet: "snippet"},
 		})
-		notifier.item(ctx, progressItem{
+		notifier.item(progressItem{
 			Index: 1, Title: "First", URL: "https://example.com/1", Score: 0.9, Status: "ok", Content: "body", Chars: 4,
 		})
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "done"}}}, nil, nil
@@ -67,6 +68,32 @@ func TestProgressNotificationsCarrySearchThenFetchItems(t *testing.T) {
 	if got[1].Phase != "fetch" || len(got[1].Items) != 1 || got[1].Items[0].Content != "body" || got[1].Items[0].Score != 0.9 {
 		t.Fatalf("fetch progress = %+v", got[1])
 	}
+}
+
+func TestProgressEnqueueDoesNotBlockOnStuckWriter(t *testing.T) {
+	n := &progressNotifier{
+		total:      8,
+		base:       context.Background(),
+		queue:      make(chan progressMessage, 1),
+		writerDone: make(chan struct{}),
+	}
+	blocked := make(chan struct{})
+	n.send = func(context.Context, int, int, string) {
+		<-blocked
+	}
+	go n.run()
+
+	started := time.Now()
+	for i := 0; i < 8; i++ {
+		n.item(progressItem{Index: i + 1, URL: "https://example.com", Status: "ok", Content: "body"})
+	}
+	if elapsed := time.Since(started); elapsed > 200*time.Millisecond {
+		t.Fatalf("enqueue blocked on the writer for %s", elapsed)
+	}
+
+	close(blocked)
+	n.Close()
+	n.Wait()
 }
 
 func TestEnrichTopNReportsCompletedItems(t *testing.T) {

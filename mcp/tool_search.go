@@ -833,19 +833,25 @@ func enrichFetchedTopN(ctx context.Context, req *mcp.CallToolRequest, results []
 	if n <= 0 {
 		return results
 	}
-	fetchCtx, cancel := budget.context(ctx)
-	defer cancel()
-	end := trace.Begin(ctx, "fetch_top_n")
-	defer func() { end(fetchCtx.Err()) }()
 
 	limit := n
 	if limit > len(results) {
 		limit = len(results)
 	}
-	notifier := newProgressNotifier(req, limit)
-	notifier.list(ctx, "search", searchProgressItems(results, limit))
+	notifier := newProgressNotifier(ctx, req, limit)
+	defer notifier.Close()
+	// Publish the search snippets first. Enqueueing is non-blocking, so the
+	// fetch budget starts after the list is queued rather than after the client
+	// has received it.
+	notifier.list("search", searchProgressItems(results, limit))
+
+	fetchCtx, cancel := budget.context(ctx)
+	defer cancel()
+	end := trace.Begin(ctx, "fetch_top_n")
+	defer func() { end(fetchCtx.Err()) }()
+
 	return enrichTopN(fetchCtx, results, n, fetchTopNPage, func(u fetchUpdate) {
-		notifier.item(ctx, fetchProgressItem(u.Index, u.Result, u.OK, u.Err))
+		notifier.item(fetchProgressItem(u.Index, u.Result, u.OK, u.Err))
 	})
 }
 
