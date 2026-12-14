@@ -2,6 +2,24 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## v3.11.8 — 2026-12-14 (cleanfetch batch writes and PDF labeling)
+
+> Batch cleanfetch wrote output files without the source URL, so same-second results with the same title landed on the same filename and overwrote each other; only the last file still passed its `result_ref` integrity check. Non-PDF results also kept the `pdf-lib` parse label and were read back as PDF. This release fixes both with upstream go-webfetch v0.3.2 and exposes a custom output writer.
+
+### Fixes
+
+- **cleanfetch batches no longer overwrite each other**: go-webfetch creates output files with `O_EXCL` and feeds the source URL into the filename hash. Concurrent same-second fetches with the same title get distinct files and independent `result_ref`s; failed writes remove the partial file. Upstream adds a 24-writer same-name regression test. (Issue [#38](https://github.com/daidaiJ/websearch-mcpserver/issues/38))
+- **Non-PDF results are no longer labeled as PDF**: only the PDF branch that returns page counts keeps `parse_engine=pdf-lib`; HTML/JSON/plain text use `content_type=markdown` and are no longer read with PDF semantics. Added `TestFetchNonPDFLeavesParseEngineEmpty` and a saved-result metadata test.
+
+### Changed
+
+- **Bumped go-webfetch to v0.3.2**: new `Config.Store` / `FetchOptions.Store` accept a custom `StoreWriter` for streaming large text to network endpoints or object storage, with an optional `Cleaner` interface for cleanup. The default `FileStore` keeps `cleanfetch.file_ttl` cleanup and owns filename generation and uniqueness.
+- **Docs**: `docs/api`, `docs/search`, `docs/result-delivery`, `docs/configuration`, and `docs/developers` now describe the `content_type` / `parse_engine` semantics, exclusive file creation, and custom writers.
+
+### Upgrade notes
+
+- No configuration changes. Custom writers own naming and uniqueness; the default implementation keeps TTL cleanup and path-safety constraints.
+
 ## v3.11.7 — 2026-12-11 (progress delivery decoupled from the fetch wait path)
 
 > Progress notifications were written to the client synchronously from `enrichTopN`'s collector and the batch `cleanfetch` goroutines. A stuck client write kept the tool call waiting in `wg.Wait()`, so the fetch budget could expire without the call returning. This release moves notification delivery off the wait path.

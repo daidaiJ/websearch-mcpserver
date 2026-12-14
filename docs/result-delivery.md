@@ -9,10 +9,10 @@
 ## 交付要求
 
 1. 超限搜索保留各候选标题、URL、来源、短摘录、统计、溯源头和失败清单；原渲染正文完整保存。短摘录最多 160 Unicode 字符加省略标记。
-2. 所有已保存的正文返回 `result_ref` 与明确的 MCP 读取提示，旧文件路径保留兼容。调用 `cleanfetch(result_ref, offset, limit, project?)` 返回 `content`、`offset`、`next_offset`、`total_chars`、`truncated`、`eof`、`content_type`，JSON text 与 structured content 等价。`total_chars` 按 Unicode 码点统计，`truncated` 表示 `next_offset` 之后仍有正文。
+2. 所有已保存的正文返回 `result_ref` 与明确的 MCP 读取提示，旧文件路径保留兼容。调用 `cleanfetch(result_ref, offset, limit, project?)` 返回 `content`、`offset`、`next_offset`、`total_chars`、`truncated`、`eof`、`content_type`，JSON text 与 structured content 等价。`content_type` 为 `markdown`（网页/JSON/纯文本）或 `pdf`；`parse_engine` 仅在 PDF 结果出现。批量抓取的每个结果独立落盘，一个引用失效不影响同批其他引用。`total_chars` 按 Unicode 码点统计，`truncated` 表示 `next_offset` 之后仍有正文。
 3. 偏移为从 0 开始的 Unicode 码点；默认/0 页长 4096，最大 8192。分页不丢字、不重复；精确 EOF 返回空正文。负数、越界偏移和超大页长报错。
 4. 引用是随机、进程内的能力凭据，仅对应服务生成的文件；不接受任意路径、URL 或未知引用。沿用端点认证，`project` 仅统计标签。会话切换及无状态模式可续读。
-5. 搜索引用最长 7 天；网页/PDF 保存引用沿用 `cleanfetch.file_ttl`（默认 24 小时）。重启、过期、清理或检测到文件身份/大小/修改时间变化时返回 `result_unavailable`，重新调用原工具。结果目录由可信宿主维护，不承诺抵御已有文件写权限且刻意保留元数据的修改。读取不请求上游，不消耗供应商额度。
+5. 搜索引用最长 7 天；网页/PDF 保存引用沿用 `cleanfetch.file_ttl`（默认 24 小时）。保存文件由上游独占创建，文件名带时间、标题与 URL hash；同秒同标题的并发批量抓取不会互相覆盖，单个引用的失效范围限于自己的文件。重启、过期、清理或检测到文件身份/大小/修改时间变化时返回 `result_unavailable`，重新调用原工具。结果目录由可信宿主维护，不承诺抵御已有文件写权限且刻意保留元数据的修改。读取不请求上游，不消耗供应商额度。
 6. 普通长搜索缓存命中生成新引用。补抓结果使用结构化 `content_saved` 标记临时文件提示，不依据正文文案判断；此类结果不持久缓存，也不从缓存文本解析路径并授予读取权限。网页键采用 `web:v3:`，不复用缺少该状态的旧网页缓存；旧记录按原 TTL 清理，不删除数据库或改变学术缓存。
 7. `cleanfetch` 始终注册；`cleanfetch.enabled=false` 仅禁止 URL 抓取，不影响引用读取，不因注册初始化联网模块。`url`/`urls` 与 `result_ref` 互斥，URL 模式拒绝 `offset`/`limit`；旧 URL/批量抓取返回 Markdown 保持兼容。工具列表、能力资源、快照和控制中心保持五工具，区分 URL 抓取开关与正文读取能力；遥测 detail 区分 `url_fetch`/`saved_result`，不记录正文或引用、不把读取计成上游请求。
 

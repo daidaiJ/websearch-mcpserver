@@ -87,7 +87,7 @@ all packages ──► pkg/config  pkg/log  pkg/client  pkg/proxy  pkg/antirobot
 | Add/remove academic sources / DOI lookup / OA completion | `pkg/academic/`; the academic tool description is in `mcp/server.go buildAcademicToolDescription` |
 | Add/modify MCP tool parameters | Matching `mcp/tool*.go` (Params struct + handler) + `mcp/server.go` (registration & description) |
 | Add a config option | `pkg/config/config.go` + both `config.example.yaml` + `docs/configuration*.md` (tool params also `docs/search*.md`, `docs/api*.md`) |
-| Change fetching behavior (UA/timeout/spill thresholds) | `pkg/fetch/webfetch/webfetch.go` (the underlying library is `github.com/daidaiJ/go-webfetch`) |
+| Change fetching behavior (UA/timeout/spill thresholds) | `pkg/fetch/webfetch/webfetch.go` (the underlying library is `github.com/daidaiJ/go-webfetch` v0.3.2+; custom output can inject `Config.Store` / `FetchOptions.Store`) |
 | Change PDF page ranges / MinerU policy | Tool params in `mcp/tool_pdf.go` (`pages`) + `pkg/fetch/webfetch` (`FetchPDFWithPages`) + config `pdf_parser.max_pages` |
 | Change the local PDF text backend / PDFium try-once / default backend | `pkg/fetch/pdfium/` (lazy load & extraction) + `parseLocalPDFWithPages` in `pkg/fetch/webfetch/webfetch.go` + config `pdf_parser.pdfium.{enabled,path,mode}` |
 | Change cache semantics (key/TTL/hit types) | `pkg/cache/` + `webSearchCacheQuery` et al. in `mcp/tool_search.go` |

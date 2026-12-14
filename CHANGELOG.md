@@ -2,6 +2,24 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## v3.11.8 — 2026-12-14（cleanfetch 批量落盘与 PDF 标记修复）
+
+> cleanfetch 批量抓取写盘时忽略来源 URL，同一秒内同标题的结果会命中同一文件名并互相覆盖，只有最后一份还能通过 `result_ref` 校验；同时非 PDF 结果沿用了 `pdf-lib` 解析标记，读回时被误判为 PDF。本版随上游 go-webfetch v0.3.2 一并修复，并开放自定义输出写入器。
+
+### 修复
+
+- **cleanfetch 批量写入不再互相覆盖**：go-webfetch 输出文件改为 `O_EXCL` 独占创建，文件名 hash 纳入来源 URL；同一秒内同标题的并发抓取得到独立文件与独立 `result_ref`，写入失败会清理半成品。上游补充 24 路并发同名写入回归测试。（Issue [#38](https://github.com/daidaiJ/websearch-mcpserver/issues/38)）
+- **非 PDF 结果不再误标为 PDF**：只有带回页数的 PDF 分支保留 `parse_engine=pdf-lib`；HTML/JSON/纯文本的 `content_type` 为 `markdown`，引用读回时不再走 PDF 语义。新增 `TestFetchNonPDFLeavesParseEngineEmpty` 与引用读回元数据测试。
+
+### 变更
+
+- **升级 go-webfetch 至 v0.3.2**：新增 `Config.Store` / `FetchOptions.Store` 自定义 `StoreWriter`，可将大文本流式写到网络端点或对象存储；可选的 `Cleaner` 接口接管清理。默认 `FileStore` 继续按 `cleanfetch.file_ttl` 清理，并负责文件命名与唯一性。
+- **文档**：`docs/api`、`docs/search`、`docs/result-delivery`、`docs/configuration`、`docs/developers` 同步 `content_type` / `parse_engine` 语义、独占落盘与自定义写入器说明。
+
+### 升级注意
+
+- 无需改配置。自定义写入器自行负责命名与唯一性；默认实现保持 TTL 清理与路径安全约束。
+
 ## v3.11.7 — 2026-12-11（进度推送与抓取等待解耦）
 
 > 进度通知原先在 `enrichTopN` 的收集器和批量 `cleanfetch` 的 goroutine 里同步写客户端，客户端写阻塞时会把工具调用拖在 `wg.Wait()` 上，抓取预算到点也无法返回。本版把通知投递移出等待路径。

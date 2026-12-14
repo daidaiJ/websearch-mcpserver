@@ -85,7 +85,7 @@ mcp/ ──► pkg/search（组合根）；pkg/cache  pkg/llm ──► 仅依�
 | 新增/修改 MCP 工具参数 | 对应 `mcp/tool*.go`（Params struct + handler）+ `mcp/server.go`（注册与描述） |
 | 新增配置项 | `pkg/config/config.go` + 两份 `config.example.yaml` + `docs/configuration*.md`（工具参数还要 `docs/search*.md`、`docs/api*.md`） |
 | 改 URL 安全校验 / 大小预检 | `mcp/security.go`（MCP 层预检）+ `pkg/fetch/webfetch`（库层 BlockPrivateIP，双重防护） |
-| 改抓取行为（UA/超时/落盘阈值） | `pkg/fetch/webfetch/webfetch.go`（底层库为 `github.com/daidaiJ/go-webfetch`） |
+| 改抓取行为（UA/超时/落盘阈值） | `pkg/fetch/webfetch/webfetch.go`（底层库为 `github.com/daidaiJ/go-webfetch` v0.3.2+；自定义输出可注入 `Config.Store` / `FetchOptions.Store`） |
 | 改 PDF 页范围 / MinerU 策略 | 工具参数 `mcp/tool.go`（`pages`）+ `pkg/fetch/webfetch`（`FetchPDFWithPages`）+ 配置 `pdf_parser.max_pages` |
 | 改本地 PDF 文本后端 / PDFium 试一次 / 默认后端 | `pkg/fetch/pdfium/`（懒加载与抽取）+ `pkg/fetch/webfetch/webfetch.go` 的 `parseLocalPDFWithPages` + 配置 `pdf_parser.pdfium.{enabled,path,mode}` |
 | 改缓存语义（key/过期/命中类型） | `pkg/cache/` + `mcp/tool.go` 的 `webSearchCacheQuery` 等 |

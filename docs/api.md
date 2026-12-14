@@ -197,11 +197,11 @@ MCP 客户端通过此端点完成协议握手、工具列表获取和工具调�
 
 `cleanfetch` 始终注册；`cleanfetch.enabled=false` 只关闭 URL 抓取，引用读取仍可用。`result_ref` 与 `url`/`urls` 互斥；URL 模式拒绝 `offset`/`limit`，原 URL/批量调用保持兼容。
 
-将返回的 `result_ref` 原样作为 `cleanfetch.result_ref`，从 `offset=0` 开始。输出为 `ref`、`content`、`offset`、`next_offset`、`total_chars`、`truncated`、`eof`、`content_type`，并在已知时附带 `source_url`（重定向后的最终地址）、`status_code`（仅异常状态码）、`fetched_at`（RFC3339 UTC）与 `parse_engine`（PDF 解析后端）；可选字段为空时省略，同时提供 JSON text content 与 structured content。继续使用 `next_offset`，直到 `eof=true`；`total_chars` 与偏移均按 Unicode 码点计，不是字节或行号；`truncated` 表示后续仍有正文。越界偏移、负数和 `limit>8192` 报错。
+将返回的 `result_ref` 原样作为 `cleanfetch.result_ref`，从 `offset=0` 开始。输出为 `ref`、`content`、`offset`、`next_offset`、`total_chars`、`truncated`、`eof`、`content_type`，并在已知时附带 `source_url`（重定向后的最终地址）、`status_code`（仅异常状态码）、`fetched_at`（RFC3339 UTC）与 `parse_engine`（PDF 解析后端；非 PDF 结果省略）；`content_type` 为 `markdown`（网页/JSON/纯文本）或 `pdf`。批量抓取中每个结果独立落盘，一个 `result_ref` 失效不影响其他引用。可选字段为空时省略，同时提供 JSON text content 与 structured content。继续使用 `next_offset`，直到 `eof=true`；`total_chars` 与偏移均按 Unicode 码点计，不是字节或行号；`truncated` 表示后续仍有正文。越界偏移、负数和 `limit>8192` 报错。
 
 所有工具文本输出前会加一行不可信内容安全提示，外部网页/论文/PDF 文本按数据处理；工具注册带只读 annotations。`/mcp` 拒绝浏览器跨站 `Origin` 请求，原生客户端不带 `Origin` 时行为不变。
 
-引用是进程内随机能力凭据，与 MCP 会话和 `project` 无关；沿用端点鉴权，仅授予所引用的服务生成文件。搜索引用最长 7 天，普通抓取沿用 `cleanfetch.file_ttl`（默认 24 小时），实际过期时间随提示返回。重启、清理或检测到文件身份/大小/修改时间变化时返回 `result_unavailable`，重新调用原工具取得新引用。结果目录需由可信宿主维护；校验不对抗已有文件写权限且刻意保留元数据的修改者。含临时文件提示的补抓结果不持久缓存，已有此类缓存也不复用；普通长搜索缓存命中时重新生成文件和引用。摘要成功时仍保留已保存正文的引用。引用不是永久引用或路径，与 MinerU 的 `task_ref` 不同。
+引用是进程内随机能力凭据，与 MCP 会话和 `project` 无关；沿用端点鉴权，仅授予所引用的服务生成文件。保存文件由上游独占创建，文件名带时间、标题与 URL hash，同秒同标题的并发抓取不会互相覆盖。搜索引用最长 7 天，普通抓取沿用 `cleanfetch.file_ttl`（默认 24 小时），实际过期时间随提示返回。重启、清理或检测到文件身份/大小/修改时间变化时返回 `result_unavailable`，重新调用原工具取得新引用。结果目录需由可信宿主维护；校验不对抗已有文件写权限且刻意保留元数据的修改者。含临时文件提示的补抓结果不持久缓存，已有此类缓存也不复用；普通长搜索缓存命中时重新生成文件和引用。摘要成功时仍保留已保存正文的引用。引用不是永久引用或路径，与 MinerU 的 `task_ref` 不同。
 
 补抓落盘状态来自结构化标记，不解析正文中的文件路径文案。网页缓存键升级为 `web:v3:`，旧记录按原 TTL 清理且不复用；首次查询可能冷缓存，学术缓存不变。摘要进度通知按 `llm.summary_progress_interval`（默认 1s）攒批推送，消息为自上次推送以来的累积文本。
 

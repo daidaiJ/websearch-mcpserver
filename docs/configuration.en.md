@@ -429,6 +429,8 @@ cleanfetch:
   auto_proxy: true          # Native cleanfetch/PDF fetches follow the global proxy (including system-proxy detection), default true; false = force direct
   max_retries: 1            # Max retries (upstream retries 429/502/503 and transport errors), default 1
 
+Web/PDF files under `file_output_dir` are created exclusively by go-webfetch, with the timestamp, title and URL hash in the filename. Concurrent same-second batches with the same title get distinct files and independent `result_ref`s.
+
 # No-proxy blocklist for site-specific fetches (empty by default; hits keep the search snippet)
 sitefetch:
   blocklist_file: data/sitefetch_no_proxy.json  # JSON file; relative paths resolve against the config dir
