@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"websearch/pkg/fetch/webfetch"
 )
 
 func TestReadSavedResultReportsTotalCharsAndTruncation(t *testing.T) {
@@ -45,6 +47,27 @@ func TestReadSavedResultReportsTotalCharsAndTruncation(t *testing.T) {
 	}
 	if second.Content != "中文 END" || second.TotalChars != 11 || second.Truncated || !second.EOF {
 		t.Fatalf("second page metadata wrong: %+v", second)
+	}
+}
+
+func TestSavedResultReadNoticePlainTextIsMarkdown(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "json.md")
+	if err := os.WriteFile(path, []byte("{\"ok\":true}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	notice := savedResultReadNotice(&webfetch.Result{FilePath: path, TotalChars: 12})
+	_, out, err := readSavedResult(context.Background(), nil, &ReadResultParams{
+		Ref: resultRefFromNotice(t, notice),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.ContentType != "markdown" {
+		t.Fatalf("ContentType = %q, want markdown", out.ContentType)
+	}
+	if out.ParseEngine != "" {
+		t.Fatalf("ParseEngine = %q, want empty", out.ParseEngine)
 	}
 }
 

@@ -27,8 +27,8 @@ github.com/bogdanfinn/utls v1.7.7-barnius/go.mod h1:aAK1VZQlpKZClF1WEQeq6kyclbkP
 github.com/bogdanfinn/websocket v1.5.5-barnius h1:bY+qnxpai1qe7Jmjx+Sds/cmOSpuuLoR8x61rWltjOI=
 github.com/bogdanfinn/websocket v1.5.5-barnius/go.mod h1:gvvEw6pTKHb7yOiFvIfAFTStQWyrm25BMVCTj5wRSsI=
 github.com/coreos/go-systemd/v22 v22.5.0/go.mod h1:Y58oyj3AT4RCenI/lSvhwexgC+NSVTIJ3seZv2GcEnc=
-github.com/daidaiJ/go-webfetch v0.3.1 h1:1uiG3TEpMY7cwbzYwf04g0Db1VpGomH7vDAWwrG/Hvc=
-github.com/daidaiJ/go-webfetch v0.3.1/go.mod h1:UGwVl62pKGQJEUkNq5AU9CFCJsElztYnzEEiQ89r9cI=
+github.com/daidaiJ/go-webfetch v0.3.2 h1:ffWuaQvst+zYlSVIhxSwmgU0eP9t7DkflfZmDJjKPAQ=
+github.com/daidaiJ/go-webfetch v0.3.2/go.mod h1:UGwVl62pKGQJEUkNq5AU9CFCJsElztYnzEEiQ89r9cI=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=

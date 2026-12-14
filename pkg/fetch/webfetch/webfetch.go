@@ -275,6 +275,12 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (*Result, error) {
 			return nil, lowQualityError(rawURL, quality)
 		}
 	}
+	// 只有 go-webfetch 的 PDF 分支会带回页数；HTML/JSON/文本不能沿用
+	// "pdf-lib" 标签，否则落盘结果会被误标为 PDF。
+	parseEngine := ""
+	if res.PageCount > 0 || len(res.Pages) > 0 {
+		parseEngine = "pdf-lib"
+	}
 	out := &Result{
 		Title:       res.Title,
 		Mode:        res.Mode,
@@ -284,7 +290,7 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (*Result, error) {
 		TotalChars:  res.TotalChars,
 		AgentHint:   cleanAgentHint(res.AgentHint),
 		PageCount:   res.PageCount,
-		ParseEngine: "pdf-lib",
+		ParseEngine: parseEngine,
 
 		RequestedURL: requestedURL(res, rawURL),
 		SourceURL:    sourceURL(res, rawURL),
