@@ -2111,7 +2111,7 @@ func decodeMainConfig(v *viper.Viper) (*Config, error) {
 	return &conf, nil
 }
 
-// Default 返回零配置可用的内存默认值（mode=engine，Bing/学术默认开启）。
+// Default 返回零配置可用的内存默认值（mode=mcphub，零 Key 推荐路径；Bing/学术默认开启）。
 func Default() *Config {
 	enhance := true
 	primarySourceBoost := true
@@ -2119,7 +2119,7 @@ func Default() *Config {
 		Port:               8338,
 		Host:               "127.0.0.1",
 		UpstreamTimeoutSec: 30,
-		Mode:               ModeEngine,
+		Mode:               ModeMCPHub,
 		Network:            "china",
 		Log:                LogConfig{MaxSize: 1, MaxAge: 1},
 		Baidu:              BaiduConfig{EnableAISearch: true},
@@ -2195,13 +2195,74 @@ func applyKnownEnv(conf *Config, v *viper.Viper) {
 	}
 }
 
+// ErrUnknownConfigPreset reports an unsupported init preset name.
+var ErrUnknownConfigPreset = errors.New("unknown config preset")
+
+// ConfigPresets lists the init presets accepted by ExampleConfigForPreset.
+var ConfigPresets = []string{"free", "local", "academic", "apipool"}
+
+// ExampleConfigForPreset returns the example config adjusted for a named preset.
+// The empty preset and aliases resolve to the zero-key free default.
+func ExampleConfigForPreset(preset string) ([]byte, error) {
+	name := strings.ToLower(strings.TrimSpace(preset))
+	base := append([]byte(nil), ExampleConfig...)
+	eol := "\n"
+	if bytes.Contains(base, []byte("\r\n")) {
+		eol = "\r\n"
+	}
+	replace := func(from, to string) error {
+		needle := []byte(eol + from + eol)
+		if !bytes.Contains(base, needle) {
+			return fmt.Errorf("config preset anchor not found: %s", from)
+		}
+		base = bytes.Replace(base, needle, []byte(eol+to+eol), 1)
+		return nil
+	}
+	switch name {
+	case "", "free", "cn-free":
+		return base, nil
+	case "local", "engine":
+		if err := replace("mode: mcphub", "mode: engine"); err != nil {
+			return nil, err
+		}
+		return base, nil
+	case "apipool":
+		if err := replace("mode: mcphub", "mode: apipool"); err != nil {
+			return nil, err
+		}
+		return base, nil
+	case "academic":
+		if err := replace("network: china", "network: international"); err != nil {
+			return nil, err
+		}
+		if err := replace("  disable_semantic_scholar: true", "  disable_semantic_scholar: false"); err != nil {
+			return nil, err
+		}
+		if err := replace("  disable_google_scholar: true", "  disable_google_scholar: false"); err != nil {
+			return nil, err
+		}
+		return base, nil
+	default:
+		return nil, ErrUnknownConfigPreset
+	}
+}
+
 // EnsureExampleFile 确保目标路径存在可编辑的预设配置文件。
 // 文件不存在时写入 ExampleConfig；已存在时不覆盖（幂等）。
 func EnsureExampleFile(path string) (created bool, err error) {
+	return EnsurePresetFile(path, "")
+}
+
+// EnsurePresetFile writes the selected init preset when path does not exist.
+func EnsurePresetFile(path, preset string) (created bool, err error) {
 	if _, err := os.Stat(path); err == nil {
 		return false, nil
 	}
-	if err := os.WriteFile(path, ExampleConfig, 0644); err != nil {
+	content, err := ExampleConfigForPreset(preset)
+	if err != nil {
+		return false, err
+	}
+	if err := os.WriteFile(path, content, 0644); err != nil {
 		return false, err
 	}
 	return true, nil

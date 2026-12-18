@@ -321,11 +321,12 @@ Skill 只从明确的当前工作区、项目名或已确认项目根目录获�
 
 ## stdio CLI 接入
 
-不启动 HTTP 服务时，下载 `websearch-mcp-cli-*`，由客户端直接拉起进程（默认走 stdin/stdout）。无配置文件时使用 `mode: engine` 内存默认值。
+不启动 HTTP 服务时，下载 `websearch-mcp-cli-*`，由客户端直接拉起进程（默认走 stdin/stdout）。无配置文件时使用 `mode: mcphub` 内存默认值（零 Key 托管级联）。
 
 ```bash
-# 可选：写出示例配置
+# 可选：写出预设配置（默认 free = 零 Key mcphub；可选 local/academic/apipool）
 ./websearch-mcp-cli init
+./websearch-mcp-cli init --preset apipool
 # 或指定路径
 ./websearch-mcp-cli -c ~/.config/websearch/config.yaml init
 # 启动前自检
@@ -365,7 +366,7 @@ qwen mcp add websearch /path/to/websearch-mcp-cli -c /path/to/config.yaml
 
 无配置文件时可省略 `args`。日志写到 stderr 与配置目录下的 `websearch.log`，不会污染 stdout 上的 JSON-RPC。
 
-CLI 子命令：无参数 = stdio；`init` 写示例配置；`version` 显示版本。
+CLI 子命令：无参数 = stdio；`init [--preset free|local|academic|apipool]` 写预设配置；`version` 显示版本。
 
 配置与 HTTP 共用同一 YAML；`port` 等差异见 [configuration.md#stdio-cli-配置说明](configuration.md#stdio-cli-配置说明)。
 
@@ -414,7 +415,7 @@ npm i -g websearch-mcp-cli
 
 ### 个性化配置（重要，别跳过）
 
-零配置时 Go 二进制只跑内存默认值（`mode: engine`），**能搜但远非最佳体验**：零 Key 托管 MCP 级联、多供应商 Key 池、学术源权重、抓取回退、代理适配、语言与结果预算都不生效。
+零配置时 Go 二进制跑内存默认值（`mode: mcphub`，零 Key 托管级联），**能搜但远非最佳体验**：多供应商 Key 池、学术源权重、抓取回退、代理适配、语言与结果预算都不生效。
 
 请二选一：
 
@@ -447,7 +448,7 @@ dsh web
 
 shim 会把它转成 `-c <path>`。Go 侧原生的 `WEBSEARCH_CONFIG` 也可用，但优先级高于 `-c`，两者同时设置时别写不一样的值；`WEBSEARCH_MCP_CONFIG` 指向不存在的文件会直接报错，不会静默回落默认值。
 
-优先调整：`mode`（零 Key `mcphub` / 有 Key `apipool` / 纯本地 `engine`）、`mcp_hub.preset` 与 `fallback_engines`、`sk_list` 多 Key 轮换、系统代理、`language`、`fetch_mode`、学术引擎开关、结果条数与超时预算、`cache`、`dashboard.enabled`。完整字段以 [configuration.md](configuration.md) 为准，别照抄别人的配置。
+优先调整：`mode`（零 Key `mcphub` / 有 Key `apipool` / 纯本地 `engine`）、`mcp_hub.servers` 与 `fallback_engines`、`sk_list` 多 Key 轮换、系统代理、`language`、`fetch_mode`、学术引擎开关、结果条数与超时预算、`cache`、`dashboard.enabled`。完整字段以 [configuration.md](configuration.md) 为准，别照抄别人的配置。
 
 ### 平台矩阵与校验
 
@@ -488,7 +489,7 @@ npm 壳只有启动 shim，不发网络请求、不写文件；实际 Go 二进�
 | `dsh plugin add` 报 404 | 镜像未同步，加 `--registry=https://registry.npmjs.org` 重试 |
 | 装上了但工具不出现 | `dsh --profile web --dump-config` 查 `mcp-websearch` 行；没有说明 patch 没挂载，重启 `dsh web` |
 | `platform package ... is not installed` | 平台不在矩阵内或镜像缺包，用官方源重装；或设 `WEBSEARCH_MCP_CLI_BINARY` |
-| 搜索质量差 / 没有学术结果 | 多半是零配置只跑了 `mode: engine`，按上一节做个性化配置 |
+| 搜索质量差 / 没有学术结果 | 零配置只跑 `mode: mcphub` 内存默认值或未调学术开关，按上一节做个性化配置（可先用 `init --preset`） |
 | `WEBSEARCH_MCP_CONFIG` 不生效 | 检查是否同时设了优先级更高的 `WEBSEARCH_CONFIG`，且路径为绝对路径 |
 
 维护者视角的包结构、发布顺序与本地 dry-run 见 [npm/README.md](../npm/README.md)。
@@ -533,7 +534,7 @@ chmod +x /usr/local/bin/websearch-mcpserver
 mkdir -p ~/.config/websearch
 cat > ~/.config/websearch/config.yaml << 'EOF'
 port: 8338
-mode: engine          # 零 Key 托管 MCP 级联改用 mcphub
+mode: mcphub          # 零 Key 托管 MCP 级联（默认推荐）；纯本地改用 engine
 EOF
 
 # 3. 启动并注册（见上方「注册 MCP 客户端」）

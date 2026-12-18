@@ -52,7 +52,8 @@ language: auto
 #   - hybrid     : 已开启且满足凭证/代理条件的 API 与网页源并发混合
 #   - engine     : 已开启且满足代理条件的网页源并行，无需 API Key
 #   - mcphub     : 零 Key 托管 MCP 级联（parallel → anysearch → exa → firecrawl），支持可选 Key
-mode: engine
+# 零 Key 推荐 mcphub；纯本地引擎用 engine；有 Key 优先 apipool。可用 init --preset 生成预设。
+mode: mcphub
 
 # API 源开关独立于模式与密钥：省略 enabled = true；false 只停止使用该源，不删除 Key。
 # 仅当前模式选用的已开启源参与搜索；AnySearch 无 Key 匿名档也受 enabled 控制。

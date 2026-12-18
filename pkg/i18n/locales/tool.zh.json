@@ -146,5 +146,6 @@
   "tool.pdf.output_dir_local_only": "output_dir 仅用于已配置 MinerU Token 的本地 PDF 精准归档",
   "tool.limits.server_busy": "服务端并发已达上限，本次调用未执行；请稍后重试",
   "tool.limits.fetch_shed": "抓取并发已达上限，本次抓取未执行；请稍后重试",
-  "tool.cleanfetch.final_url": "> 最终地址：{{.URL}}"
+  "tool.cleanfetch.final_url": "> 最终地址：{{.URL}}",
+  "tool.search.time_range_not_applied": "> **注意**：当前搜索模式 {{.Mode}} 未应用时间过滤（请求范围为最近 {{.Months}} 个月），结果可能超出该时间范围。\n\n"
 }
