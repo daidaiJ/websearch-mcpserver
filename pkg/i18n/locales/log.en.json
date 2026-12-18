@@ -90,6 +90,7 @@
   "log.mcp.jina_reader_enabled": "Jina Reader enabled",
   "log.mcp.llm_streaming_summary_failed_falling_back": "LLM streaming summary failed, falling back to non-streaming summary: {{.sumErr}}",
   "log.mcp.llm_summary_enabled": "LLM summary enabled",
+  "log.mcp.custom_search_provider_enabled": "custom search provider enabled ({{.name}})",
   "log.mcp.llm_summary_failed_falling_back_to": "LLM summary failed, falling back to raw results: {{.sumErr}}",
   "log.mcp.local_fetch_failed_trying_the_remote": "local fetch failed ({{.localErr}}), trying the remote fetch chain",
   "log.mcp.mcp_fetch_enhancement_enabled_fetch_mode": "MCP fetch enhancement enabled (fetch_mode={{.mcpHubFetchMode}}, {{.len}} provider fetchers, server order: {{.rotationNames}})",

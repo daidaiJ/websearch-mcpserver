@@ -18,6 +18,8 @@
   "tool.response.omitted_marker": "\n\n…（中间内容已省略以控制响应体积；完整内容见上方 result_ref 与文件路径）…\n\n",
   "tool.init.search_not_initialized": "搜索引擎未初始化，请检查配置",
   "tool.init.search_engine_failed": "搜索引擎初始化失败",
+  "tool.init.custom_search_provider_failed": "自定义搜索 provider 初始化失败",
+  "tool.init.custom_search_provider_empty": "自定义搜索 provider 未返回实例",
   "tool.init.cache_namespace_failed": "缓存命名空间初始化失败",
   "tool.init.cache_failed": "缓存初始化失败",
   "tool.academic.disabled": "学术搜索引擎未启用，请检查配置 bing.academic 是否为 true",

@@ -90,6 +90,7 @@
   "log.mcp.jina_reader_enabled": "Jina Reader 已启用",
   "log.mcp.llm_streaming_summary_failed_falling_back": "LLM 流式摘要失败，回退到非流式摘要: {{.sumErr}}",
   "log.mcp.llm_summary_enabled": "LLM 摘要功能已启用",
+  "log.mcp.custom_search_provider_enabled": "已启用自定义搜索 provider（{{.name}}）",
   "log.mcp.llm_summary_failed_falling_back_to": "LLM 摘要失败，回退到原始结果: {{.sumErr}}",
   "log.mcp.local_fetch_failed_trying_the_remote": "本地抓取失败({{.localErr}})，尝试远端抓取链",
   "log.mcp.mcp_fetch_enhancement_enabled_fetch_mode": "MCP 抓取增强已启用（fetch_mode={{.mcpHubFetchMode}}，供应商 fetcher {{.len}} 个，server 顺序: {{.rotationNames}}）",

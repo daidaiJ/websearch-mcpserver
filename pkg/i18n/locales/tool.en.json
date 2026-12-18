@@ -18,6 +18,8 @@
   "tool.response.omitted_marker": "\n\n… (middle content omitted to keep the response within limits; see the result_ref and file path above for the full text) …\n\n",
   "tool.init.search_not_initialized": "the search engine is not initialized; check the configuration",
   "tool.init.search_engine_failed": "failed to initialize the search engine",
+  "tool.init.custom_search_provider_failed": "failed to initialize custom search provider",
+  "tool.init.custom_search_provider_empty": "custom search provider returned a nil instance",
   "tool.init.cache_namespace_failed": "failed to initialize the cache namespace",
   "tool.init.cache_failed": "failed to initialize the cache",
   "tool.academic.disabled": "the academic search engine is not enabled; check whether bing.academic is true",
