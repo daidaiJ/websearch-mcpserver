@@ -166,9 +166,12 @@ anysearch:
   enabled: true             # API 源开关；false 保留 api_key/sk_list，匿名档也禁用
   api_key: ""               # 环境变量: ANYSEARCH_API_KEY（sk_list 为空时自动作为单元素列表）
   sk_list: []               # 多 Key 轮询列表（优先级高于 api_key；重复 Key 自动去重）
-  num_results: 10           # 单次搜索结果数量（默认 10）
-  # 未配置任何 Key 时自动走匿名档（省略鉴权头，按出口 IP 限流，本端保守钳制 1/s·20/min）；
-  # 匿名档无 Key 轮转，失败由编排层切换下一来源（2026-10-06 出口实测可用）
+  num_results: 10           # 单次搜索结果数量（默认 10，上游上限 10）
+  zone: ""                  # 搜索区域偏好：cn / intl（省略 = 上游自动）
+  language: ""              # 结果语言偏好（BCP 47，如 zh / en；省略 = 上游自动）
+  # 未配置任何 Key 时自动走匿名档（省略鉴权头，按出口 IP 限流，上游 20 次/天、00:00 UTC 重置，
+  # 本端保守钳制 1/s·20/min）；匿名档无 Key 轮转，失败由编排层切换下一来源。
+  # /v1/extract 抽取能力接入 cleanfetch 远端抓取链（mcp_hub.fetch_mode 非 off 时）
 
 # 豆包联网搜索 Global / Custom（mode=doubao/hybrid；apipool 需显式加入 engines）
 # 开通: https://console.volcengine.com/search-infinity/web-search
@@ -532,7 +535,7 @@ pdf_parser:
 
 # MCP Hub 零 Key 级联（可选，mode=mcphub 时作为搜索引擎）
 # fetch_mode 非 off 时，cleanfetch 远端抓取链按「同一批 MCP server（会渲染 JS，优先）、
-# 再供应商 fetch API（tinyfish/keenable，纯 HTTP 抓取）」顺序抓取
+# 再供应商 fetch API（tinyfish/keenable/anysearch extract，纯 HTTP 抓取）」顺序抓取
 # （需 cleanfetch.enabled=true；mode=mcphub 时复用搜索 hub）
 # 注意：托管 MCP 的 exa/anysearch 与 apipool 的同名供应商指向同一上游服务的不同入口
 # （前者多走匿名档、按出口 IP 限流；后者用你配置的 Key），两者额度口径独立但共用出口 IP。
@@ -740,6 +743,10 @@ dashboard:
 | `yuanbao.mode` | 0 | 0=公开网页 / 1=权威垂直信源 / 2=混合；0 不传（兼容极速版） |
 | `yuanbao.freshness` | "" | 默认时效 dN/mN/yN/日期；MCP 请求级 `time_range` 优先 |
 | `yuanbao.state_path` | exe 同目录 `data/yuanbao-quota.json` | 月调用计数落盘路径，重启后继续守住额度 |
+| `anysearch.num_results` | 10 | 单次结果数；上游上限 10，超出自动钳制 |
+| `anysearch.zone` | "" | 搜索区域偏好：`cn` / `intl`；省略 = 上游自动 |
+| `anysearch.language` | "" | 结果语言偏好（如 `zh` / `en`）；省略 = 上游自动 |
+| `anysearch` 匿名档 | 20 次/天（00:00 UTC 重置） | 无 Key 时按出口 IP 限流；402 表示当日额度耗尽，配置 Key 可继续 |
 | `tinyfish.enabled` | true（省略） | TinyFish 源开关；无 Key 时该源不参与（仅 Key 档） |
 | `keenable.enabled` | true（省略） | Keenable 源开关；无 Key 时 public 免 Key 档仍需显式 `true` 才参与 hybrid |
 | `keenable.live` | false | fetch 是否强制源站实抓（true 可抓未索引 URL，跳过索引副本） |

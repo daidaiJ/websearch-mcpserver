@@ -103,5 +103,13 @@
   "provider.youcom.proxy_required": "youcom requires an available proxy (direct access from mainland networks usually times out); configure proxy or set youcom.proxy_required: false",
   "provider.youcom.connect_failed": "youcom free MCP endpoint connection failed",
   "provider.youcom.returned_error": "youcom free MCP returned an error",
-  "provider.youcom.unparsable": "youcom free MCP returned an unparsable result"
+  "provider.youcom.unparsable": "youcom free MCP returned an unparsable result",
+  "provider.anysearch.error_code_suffix": " (error_code={{.ErrorCode}})",
+  "provider.anysearch.fetch_empty_url": "the anysearch extract API URL must not be empty",
+  "provider.anysearch.fetch_call_failed": "the anysearch extract API call failed",
+  "provider.anysearch.fetch_bad_status": "the anysearch extract API returned status {{.Status}}",
+  "provider.anysearch.fetch_quota_exhausted_key": "the anysearch extract API quota is exhausted (HTTP 402); rotate to another API key",
+  "provider.anysearch.fetch_quota_exhausted_anon": "the anysearch anonymous tier quota is exhausted (HTTP 402); configure an API key to continue",
+  "provider.anysearch.fetch_empty_body": "the anysearch extract API returned an empty body",
+  "provider.anysearch.request_id_suffix": " (request_id={{.RequestID}})"
 }

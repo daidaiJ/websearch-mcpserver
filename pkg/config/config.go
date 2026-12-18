@@ -181,7 +181,9 @@ type AnysearchConfig struct {
 	Enabled    *bool    `mapstructure:"enabled"`
 	APIKey     string   `mapstructure:"api_key"`     // AnySearch API Key（单 key 时自动作为 sk_list；https://www.anysearch.com/docs）
 	SKList     []string `mapstructure:"sk_list"`     // 多 Key 轮询列表（优先级高于 api_key）
-	NumResults int      `mapstructure:"num_results"` // 单次搜索结果数量（默认 10）
+	NumResults int      `mapstructure:"num_results"` // 单次搜索结果数量（默认 10，上游上限 10）
+	Zone       string   `mapstructure:"zone"`        // 搜索区域偏好：cn / intl（省略 = 上游自动）
+	Language   string   `mapstructure:"language"`    // 结果语言偏好（BCP 47，如 zh / en；省略 = 上游自动）
 }
 
 // EffectiveSKList 返回合并后的 Key 列表。

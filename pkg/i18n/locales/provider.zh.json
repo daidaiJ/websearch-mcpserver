@@ -103,5 +103,13 @@
   "provider.youcom.proxy_required": "youcom 需要可用代理（国内直连通常超时）；请配置 proxy 或设置 youcom.proxy_required: false",
   "provider.youcom.connect_failed": "youcom 免费 MCP 端点连接失败",
   "provider.youcom.returned_error": "youcom 免费 MCP 返回错误",
-  "provider.youcom.unparsable": "youcom 免费 MCP 返回无法解析的结果"
+  "provider.youcom.unparsable": "youcom 免费 MCP 返回无法解析的结果",
+  "provider.anysearch.error_code_suffix": "（error_code={{.ErrorCode}}）",
+  "provider.anysearch.fetch_empty_url": "anysearch 抽取 API URL 不能为空",
+  "provider.anysearch.fetch_call_failed": "anysearch 抽取 API 调用失败",
+  "provider.anysearch.fetch_bad_status": "anysearch 抽取 API 返回错误状态码: {{.Status}}",
+  "provider.anysearch.fetch_quota_exhausted_key": "anysearch 抽取 API 额度已耗尽（HTTP 402）；请切换其他 API Key",
+  "provider.anysearch.fetch_quota_exhausted_anon": "anysearch 匿名档额度已耗尽（HTTP 402）；配置 API Key 后可继续使用",
+  "provider.anysearch.fetch_empty_body": "anysearch 抽取 API 返回空正文",
+  "provider.anysearch.request_id_suffix": "（request_id={{.RequestID}}）"
 }

@@ -168,10 +168,13 @@ anysearch:
   enabled: true             # API source switch; false keeps api_key/sk_list and disables the anonymous tier
   api_key: ""               # Env: ANYSEARCH_API_KEY (falls back to single-element sk_list when empty)
   sk_list: []               # Multi-key rotation list (priority over api_key; duplicate keys are deduplicated)
-  num_results: 10           # Results per search (default 10)
+  num_results: 10           # Results per search (default 10, upstream cap 10)
+  zone: ""                  # Search zone preference: cn / intl (omitted = upstream automatic)
+  language: ""              # Result language preference (BCP 47, e.g. zh / en; omitted = upstream automatic)
   # With no keys configured the anonymous tier is used automatically (no auth header, IP-rate-limited upstream,
-  # conservative local clamp 1/s·20/min); failures hand over to the next source in the orchestration layer
-  # (verified reachable from a CN egress on 2026-10-06)
+  # 20 calls/day resetting at 00:00 UTC; conservative local clamp 1/s·20/min); failures hand over to the next
+  # source in the orchestration layer.
+  # The /v1/extract endpoint joins the cleanfetch remote-fetch chain when mcp_hub.fetch_mode is not off
 
 # Doubao Search Global / Custom (mode=doubao/hybrid; add to apipool.engines explicitly)
 # Activate: https://console.volcengine.com/search-infinity/web-search
@@ -526,7 +529,7 @@ pdf_parser:
 
 # Keyless MCP Hub cascade (optional; search engine when mode=mcphub)
 # When fetch_mode is not off, the cleanfetch remote-fetch chain tries the MCP servers first
-# (they render JS), then provider fetch APIs (tinyfish/keenable, plain HTTP fetching)
+# (they render JS), then provider fetch APIs (tinyfish/keenable/anysearch extract, plain HTTP fetching)
 # (requires cleanfetch.enabled=true; in mode=mcphub it reuses the search hub)
 # Note: the hosted MCP exa/anysearch and the same-named apipool providers point at different
 # entrances of the same upstream (the former usually the anonymous per-egress-IP tier, the
@@ -750,6 +753,10 @@ dashboard:
 | `yuanbao.mode` | 0 | 0=public web / 1=authoritative vertical sources / 2=mixed; 0 is omitted (lite-compatible) |
 | `yuanbao.freshness` | "" | Default dN/mN/yN/date; MCP request-level `time_range` wins |
 | `yuanbao.state_path` | `data/yuanbao-quota.json` beside the executable | Counter file; the cap survives restarts |
+| `anysearch.num_results` | 10 | Results per search; upstream cap 10, larger values are clamped |
+| `anysearch.zone` | "" | Search zone preference: `cn` / `intl`; omitted = upstream automatic |
+| `anysearch.language` | "" | Result language preference (e.g. `zh` / `en`); omitted = upstream automatic |
+| `anysearch` anonymous tier | 20 calls/day (resets 00:00 UTC) | Per-egress-IP limit when keyless; HTTP 402 means the daily quota is exhausted and a key restores access |
 | `tinyfish.enabled` | true (omitted) | TinyFish source switch; keyless TinyFish never participates (keyed tier only) |
 | `keenable.enabled` | true (omitted) | Keenable source switch; keyless use of the public tier still needs an explicit `true` to join hybrid |
 | `keenable.live` | false | Force a live crawl on fetch (true can fetch unindexed URLs instead of the index copy) |

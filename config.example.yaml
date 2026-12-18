@@ -160,7 +160,10 @@ limits:
 #   sk_list:              # 多 Key 轮询列表（优先级高于 api_key）
 #     - "as-xxxx"
 #     - "as-yyyy"
-#   num_results: 10       # 单次搜索结果数量（默认 10）
+#   num_results: 10       # 单次搜索结果数量（默认 10，上游上限 10）
+#   zone: ""              # 搜索区域偏好：cn / intl（省略 = 上游自动）
+#   language: ""          # 结果语言偏好（如 zh / en；省略 = 上游自动）
+#   # 无 Key 匿名档 20 次/天（00:00 UTC 重置）；/v1/extract 抽取能力接入 cleanfetch 远端抓取链
 
 # ==============================================
 # 豆包联网搜索 Global / Custom（mode=doubao/hybrid 时；apipool 需显式加入 engines）

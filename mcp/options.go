@@ -252,6 +252,22 @@ func applyMCPHubFetch(conf config.Config) error {
 			maxChars: conf.MCPHub.MaxFetchChars,
 		})
 	}
+	if conf.APISourceEnabled("anysearch") {
+		var pool *provider.KeyPool
+		if keys := conf.Anysearch.EffectiveSKList(); len(keys) > 0 {
+			if p, err := provider.NewKeyPool(keys); err == nil {
+				pool = p
+			}
+		}
+		providerFetchers = append(providerFetchers, providerFetchAdapter{
+			name: "anysearch",
+			inner: provider.NewAnysearchSearchWithOptions(pool, 0, nil, provider.AnysearchOptions{
+				Zone:     conf.Anysearch.Zone,
+				Language: conf.Anysearch.Language,
+			}),
+			maxChars: conf.MCPHub.MaxFetchChars,
+		})
+	}
 	if hub, ok := searchapi.(*mcphub.Hub); ok {
 		mcpHubFetchInst = hub
 		log.InfoT("log.mcp.mcp_fetch_enhancement_reuses_the_search", "mcpHubFetchMode", mcpHubFetchMode)
