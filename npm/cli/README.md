@@ -26,7 +26,7 @@ websearch-mcp-cli version
 
 ## ⚠️ 零配置只是起点，请务必做个性化配置
 
-不提供配置文件时只跑内存默认值（`mode: engine`），能搜但拿不到托管 MCP 级联、Key 池、学术源权重、抓取回退、代理适配和结果预算。**请自己读** [`docs/configuration.md`](https://github.com/daidaiJ/websearch-mcpserver/blob/master/docs/configuration.md) / [`docs/HUMAN_GUIDE.md`](https://github.com/daidaiJ/websearch-mcpserver/blob/master/docs/HUMAN_GUIDE.md)，**或让你的 agent 读** `docs/AGENT_GUIDE.md` + `docs/configuration.md` + `config.example.yaml`，按你的网络环境、Key 和主要用途生成一份专属 `config.yaml`；再通过 `WEBSEARCH_MCP_CONFIG`（shim 转成 `-c`）、Go 原生 `WEBSEARCH_CONFIG` 或直接 `-c` 传进去。
+不提供配置文件时跑内存默认值（`mode: mcphub`，零 Key 托管级联），能搜但拿不到 Key 池、学术源权重、抓取回退、代理适配和结果预算。可用 `websearch-mcp-cli init --preset free|local|academic|apipool` 生成预设配置。**请自己读** [`docs/configuration.md`](https://github.com/daidaiJ/websearch-mcpserver/blob/master/docs/configuration.md) / [`docs/HUMAN_GUIDE.md`](https://github.com/daidaiJ/websearch-mcpserver/blob/master/docs/HUMAN_GUIDE.md)，**或让你的 agent 读** `docs/AGENT_GUIDE.md` + `docs/configuration.md` + `config.example.yaml`，按你的网络环境、Key 和主要用途生成一份专属 `config.yaml`；再通过 `WEBSEARCH_MCP_CONFIG`（shim 转成 `-c`）、Go 原生 `WEBSEARCH_CONFIG` 或直接 `-c` 传进去。
 
 优先调：`mode`（零 Key `mcphub` / 有 Key `apipool` / 纯本地 `engine`）、`mcp_hub.preset`、`sk_list`、代理、`language`、`fetch_mode`、学术引擎开关、结果条数与超时预算、`cache`。
 

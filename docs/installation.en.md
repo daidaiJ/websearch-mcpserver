@@ -321,10 +321,10 @@ Existing `X-WebSearch-Project` / `X-WebSearch-Client` headers remain available f
 
 ## stdio CLI
 
-To skip the HTTP daemon, download `websearch-mcp-cli-*` and let the client spawn the process (stdin/stdout by default). With no config file it uses in-memory defaults (`mode: engine`).
+To skip the HTTP daemon, download `websearch-mcp-cli-*` and let the client spawn the process (stdin/stdout by default). With no config file it uses in-memory defaults (`mode: mcphub`, the zero-key hosted cascade).
 
 ```bash
-# Optional: write an example config
+# Optional: write a preset config (default free = zero-key mcphub; also local/academic/apipool)
 ./websearch-mcp-cli init
 # Or a specific path
 ./websearch-mcp-cli -c ~/.config/websearch/config.yaml init
@@ -365,7 +365,7 @@ qwen mcp add websearch /path/to/websearch-mcp-cli -c /path/to/config.yaml
 
 Omit `args` when running with defaults. Logs go to stderr and `websearch.log` under the config directory so they do not corrupt JSON-RPC on stdout.
 
-CLI commands: no args = stdio; `init` writes an example config; `version` prints the version.
+CLI commands: no args = stdio; `init [--preset free|local|academic|apipool]` writes a preset config; `version` prints the version.
 
 Config shares the same YAML as HTTP; see [configuration.en.md#stdio-cli-configuration-notes](configuration.en.md#stdio-cli-configuration-notes) for differences such as `port`.
 
@@ -414,7 +414,7 @@ The same `mcpServers` block in `.mcp.json` / `~/.dsh/mcp.json` gives dsh the sam
 
 ### Personalize the config (important, do not skip)
 
-With no config file the Go binary runs in-memory defaults (`mode: engine`): search works, but the zero-key hosted-MCP cascade, multi-provider key pools, academic weighting, fetch fallbacks, proxy handling, language and result budgets are all off. **A fresh install gets you "it runs", not the best experience.**
+With no config file the Go binary runs in-memory defaults (`mode: mcphub`, the zero-key hosted cascade): search works, but multi-provider key pools, academic weighting, fetch fallbacks, proxy handling, language and result budgets are still off. **A fresh install gets you "it runs", not the best experience.**
 
 Either read the docs yourself — tuning path in [HUMAN_GUIDE.en.md](HUMAN_GUIDE.en.md), full reference in [configuration.en.md](configuration.en.md), plus `config.example.yaml` — or have your agent do it (recommended). An npm install ships only the Go binary, so the prompt below is self-contained: it names the repository and the exact doc URLs, safe to paste straight from the GitHub page. Drop the fetch step if you already work inside a checkout.
 
@@ -449,7 +449,7 @@ dsh web
 
 The shim forwards it as `-c <path>`. The Go binary's native `WEBSEARCH_CONFIG` also works but has higher priority than `-c`; do not point both at different files. A missing `WEBSEARCH_MCP_CONFIG` target fails loudly instead of silently falling back to defaults.
 
-Tune first: `mode` (`mcphub` zero key / `apipool` with keys / `engine` fully local), `mcp_hub.preset` and `fallback_engines`, `sk_list`, system proxy, `language`, `fetch_mode`, academic engine switches, result count and timeout budgets, `cache`, `dashboard.enabled`. The full field list lives in [configuration.en.md](configuration.en.md); do not copy someone else's config verbatim.
+Tune first: `mode` (`mcphub` zero key / `apipool` with keys / `engine` fully local), `mcp_hub.servers` and `fallback_engines`, `sk_list`, system proxy, `language`, `fetch_mode`, academic engine switches, result count and timeout budgets, `cache`, `dashboard.enabled`. The full field list lives in [configuration.en.md](configuration.en.md); do not copy someone else's config verbatim.
 
 ### Platform matrix and verification
 
@@ -490,7 +490,7 @@ The npm shell is only a launcher shim: no network, no file writes. The Go binary
 | `dsh plugin add` returns 404 | Mirror has not synced; retry with `--registry=https://registry.npmjs.org` |
 | Installed but no tools | `dsh --profile web --dump-config` to check the `mcp-websearch` row, then restart `dsh web` |
 | `platform package ... is not installed` | Unsupported platform or incomplete mirror; reinstall from the official registry or set `WEBSEARCH_MCP_CLI_BINARY` |
-| Poor results / no academic results | Usually the zero-config `mode: engine` default — personalize the config as above |
+| Poor results / no academic results | Usually the zero-config `mode: mcphub` defaults or academic switches left off — personalize the config as above (start with `init --preset`) |
 | `WEBSEARCH_MCP_CONFIG` ignored | Check whether higher-priority `WEBSEARCH_CONFIG` is also set, and that the path is absolute |
 
 Maintainer notes on package layout, publish order and local dry-runs: [npm/README.md](../npm/README.md).
@@ -536,7 +536,7 @@ chmod +x /usr/local/bin/websearch-mcpserver
 mkdir -p ~/.config/websearch
 cat > ~/.config/websearch/config.yaml << 'EOF'
 port: 8338
-mode: engine          # use mcphub for the zero-key hosted-MCP cascade
+mode: mcphub          # zero-key hosted-MCP cascade (default recommendation); use engine for local-only
 EOF
 
 # 3. Start and register (see "Register MCP Client" above)

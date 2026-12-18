@@ -17,7 +17,7 @@
 # npm/plugin/README.md 在本 profile 的 cordis.patch.yml 里覆盖 mcp-websearch 行。
 #
 # ── 个性化配置（强烈建议，见 README）────────────────────────────────────
-# 无配置文件时 Go 二进制只跑 mode: engine 内存默认值，能搜但远非最佳体验。
+# 无配置文件时 Go 二进制走 mode: mcphub 内存默认值（零 Key 托管级联），能搜但远非最佳体验。
 # 写好自己的 config.yaml 后，启动 dsh 前导出（必须绝对路径）：
 #   WEBSEARCH_MCP_CONFIG=/abs/path/to/config.yaml
 # shim 会把它转成 `-c <path>`。Go 侧原生的 WEBSEARCH_CONFIG 环境变量也可用，

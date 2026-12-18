@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,8 +33,8 @@ func TestResolvePath(t *testing.T) {
 
 func TestDefault(t *testing.T) {
 	conf := Default()
-	if conf.GetMode() != ModeEngine {
-		t.Errorf("Default mode = %q, want %s", conf.GetMode(), ModeEngine)
+	if conf.GetMode() != ModeMCPHub {
+		t.Errorf("Default mode = %q, want %s", conf.GetMode(), ModeMCPHub)
 	}
 	if !conf.Bing.Enabled {
 		t.Error("Default Bing should be enabled")
@@ -304,7 +305,7 @@ func TestLoadOrDefault_FallsBackToDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if conf.GetMode() != ModeEngine {
+	if conf.GetMode() != ModeMCPHub {
 		t.Errorf("fallback mode = %q", conf.GetMode())
 	}
 }
@@ -969,5 +970,53 @@ func TestSQLiteMaxOpenConns(t *testing.T) {
 				t.Errorf("dashboard: %d → %d, want %d", tc.in, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestExampleConfigForPreset(t *testing.T) {
+	free, err := ExampleConfigForPreset("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.ReplaceAll(string(free), "\r\n", "\n"), "\nmode: mcphub\n") {
+		t.Fatal("default preset should use mcphub")
+	}
+	for _, tc := range []struct {
+		preset   string
+		contains []string
+	}{
+		{"cn-free", []string{"\nmode: mcphub\n"}},
+		{"local", []string{"\nmode: engine\n"}},
+		{"apipool", []string{"\nmode: apipool\n"}},
+		{"academic", []string{"\nnetwork: international\n", "disable_semantic_scholar: false", "disable_google_scholar: false"}},
+	} {
+		got, err := ExampleConfigForPreset(tc.preset)
+		if err != nil {
+			t.Fatalf("preset %q: %v", tc.preset, err)
+		}
+		normalized := strings.ReplaceAll(string(got), "\r\n", "\n")
+		for _, needle := range tc.contains {
+			if !strings.Contains(normalized, needle) {
+				t.Errorf("preset %q missing %q", tc.preset, needle)
+			}
+		}
+	}
+	if _, err := ExampleConfigForPreset("nope"); !errors.Is(err, ErrUnknownConfigPreset) {
+		t.Fatalf("unknown preset error = %v", err)
+	}
+}
+
+func TestEnsurePresetFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	created, err := EnsurePresetFile(path, "apipool")
+	if err != nil || !created {
+		t.Fatalf("created=%v err=%v", created, err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.ReplaceAll(string(data), "\r\n", "\n"), "\nmode: apipool\n") {
+		t.Fatal("preset content missing mode: apipool")
 	}
 }

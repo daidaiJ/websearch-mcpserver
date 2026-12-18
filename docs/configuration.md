@@ -35,7 +35,7 @@ stdio 二进制与 HTTP 服务使用同一配置 schema（`config.example.yaml` 
 
 | 项 | HTTP daemon | stdio CLI（`websearch-mcp-cli`） |
 |----|-------------|-------------------------------|
-| 配置是否必需 | `start` **必须**能读到配置文件 | **可选**：未找到文件时用内存默认值（`mode: engine`，Bing/学术默认开） |
+| 配置是否必需 | `start` **必须**能读到配置文件 | **可选**：未找到文件时用内存默认值（`mode: mcphub`，零 Key 托管级联 + Bing/学术默认开） |
 | `-c` / `WEBSEARCH_CONFIG` 指向不存在的文件 | 报错退出 | 报错退出（不会静默回落到默认值） |
 | `port` | 监听端口（默认 8338），admin / 控制台依赖 | **忽略**（不监听 HTTP） |
 | `host` | 监听地址（默认 `127.0.0.1`，只绑本机） | **忽略**（不监听 HTTP） |
@@ -46,7 +46,7 @@ stdio 二进制与 HTTP 服务使用同一配置 schema（`config.example.yaml` 
 **推荐最小配置（stdio，零 Key）**：
 
 ```yaml
-mode: engine
+mode: mcphub
 # port 可省略；写了也不生效
 ```
 
@@ -56,6 +56,10 @@ mode: engine
 
 ```bash
 ./websearch-mcp-cli init
+./websearch-mcp-cli init --preset cn-free     # 零 Key 默认（mcphub）
+./websearch-mcp-cli init --preset local       # 纯本地 engine
+./websearch-mcp-cli init --preset academic    # mcphub + 国际学术源
+./websearch-mcp-cli init --preset apipool     # 有 API Key
 ./websearch-mcp-cli -c ~/.config/websearch/config.yaml init
 ```
 
@@ -103,7 +107,7 @@ log_level: info             # debug / info / warn / error
 language: auto              # auto / zh / en；auto 按系统语言适配（Windows 用户默认区域、
                             # 类 Unix 的 LC_ALL/LC_MESSAGES/LANG），匹配不到中英时回落 en；
                             # 环境变量 WEBCRAWLER_LANGUAGE
-mode: engine                # baidu / apipool / tavily / exa / anysearch / doubao / yuanbao / firecrawl / youcom / hybrid / engine / mcphub
+mode: mcphub                # 默认零 Key 推荐；baidu / apipool / tavily / exa / anysearch / doubao / yuanbao / firecrawl / youcom / hybrid / engine / mcphub
 network: china              # 学术适配区域 china / international；不切换网页来源或豆包站点范围
 
 # 全局限流（对所有搜索引擎统一生效）
@@ -541,6 +545,7 @@ pdf_parser:
 # （前者多走匿名档、按出口 IP 限流；后者用你配置的 Key），两者额度口径独立但共用出口 IP。
 # 调用上游时透传入站 MCP 请求的 User-Agent（agent 宿主的真实 UA）；
 # stdio、后台任务或 UA 非法时回退内置桌面 UA。
+# 自定义上游配置设计草案见 docs/mcphub-custom-upstream-design.md（尚未启用实现）。
 # mcp_hub:
 #   enabled: true
 #   strategy: priority      # priority（默认，稳定优先）/ round-robin（跨请求轮转起始 server）
@@ -878,7 +883,7 @@ LlamaParse 的错误按链路归因：上传请求超时/连接重置会带文�
 
 ```yaml
 port: 8338
-mode: engine
+mode: mcphub
 ```
 
 零 API Key 即可运行，使用百度网页搜索 + Bing + 学术搜索引擎。

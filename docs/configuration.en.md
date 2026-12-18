@@ -35,7 +35,7 @@ The stdio binary uses the same config schema as the HTTP service (`config.exampl
 
 | Item | HTTP daemon | stdio CLI (`websearch-mcp-cli`) |
 |------|-------------|-------------------------------|
-| Config required? | `start` **must** load a config file | **Optional**: if no file is found, in-memory defaults apply (`mode: engine`, Bing/academic on) |
+| Config required? | `start` **must** load a config file | **Optional**: if no file is found, in-memory defaults apply (`mode: mcphub`, zero-key hosted cascade with Bing/academic on) |
 | `-c` / `WEBSEARCH_CONFIG` points to a missing file | Error and exit | Error and exit (does not silently fall back to defaults) |
 | `port` | Listen port (default 8338); admin / console depend on it | **Ignored** (no HTTP listener) |
 | `host` | Listen address (default `127.0.0.1`, loopback only) | **Ignored** (no HTTP listener) |
@@ -46,7 +46,7 @@ The stdio binary uses the same config schema as the HTTP service (`config.exampl
 **Recommended minimal config (stdio, zero keys):**
 
 ```yaml
-mode: engine
+mode: mcphub
 # port may be omitted; it has no effect for stdio
 ```
 
@@ -56,6 +56,10 @@ Write an example file:
 
 ```bash
 ./websearch-mcp-cli init
+./websearch-mcp-cli init --preset cn-free     # zero-key default (mcphub)
+./websearch-mcp-cli init --preset local       # local-only engine
+./websearch-mcp-cli init --preset academic    # mcphub + international academic sources
+./websearch-mcp-cli init --preset apipool     # with API keys
 ./websearch-mcp-cli -c ~/.config/websearch/config.yaml init
 ```
 
@@ -104,7 +108,7 @@ log_level: info             # debug / info / warn / error
 language: auto              # auto / zh / en; auto follows the system language (Windows user
                             # default locale, POSIX LC_ALL/LC_MESSAGES/LANG on Unix) and falls back
                             # to en when neither Chinese nor English matches; env WEBCRAWLER_LANGUAGE
-mode: engine                # baidu / apipool / tavily / exa / anysearch / doubao / yuanbao / firecrawl / youcom / hybrid / engine / mcphub
+mode: mcphub                # zero-key default; baidu / apipool / tavily / exa / anysearch / doubao / yuanbao / firecrawl / youcom / hybrid / engine / mcphub
 network: china              # Academic adapter region; not web-source selection or Doubao site scope
 
 # Global rate limit (applies to all search engines)
@@ -536,6 +540,7 @@ pdf_parser:
 # latter your configured key); allowances are separate but share the egress IP.
 # Outbound calls forward the inbound MCP request's User-Agent (the agent host's real UA);
 # stdio, background work, or an invalid UA falls back to the built-in desktop UA.
+# Custom upstream config design draft: docs/mcphub-custom-upstream-design.md (not implemented yet).
 # mcp_hub:
 #   enabled: true
 #   strategy: priority      # priority (default, stability first) / round-robin
@@ -888,7 +893,7 @@ Multi-provider routing uses “configured priority + capability/quota filtering 
 
 ```yaml
 port: 8338
-mode: engine
+mode: mcphub
 ```
 
 Runs with zero API keys using Baidu web search + Bing + academic search engines.

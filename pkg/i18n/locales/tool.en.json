@@ -147,5 +147,6 @@
   "tool.pdf.output_dir_local_only": "output_dir is only available for local PDF precise archival with a configured MinerU token",
   "tool.limits.server_busy": "Server concurrency limit reached; this call was not executed. Retry later.",
   "tool.limits.fetch_shed": "Fetch concurrency limit reached; this fetch was not executed. Retry later.",
-  "tool.cleanfetch.final_url": "> Final URL: {{.URL}}"
+  "tool.cleanfetch.final_url": "> Final URL: {{.URL}}",
+  "tool.search.time_range_not_applied": "> **Note**: search mode {{.Mode}} did not apply the requested time filter (last {{.Months}} months); results may fall outside that range.\n\n"
 }

@@ -54,7 +54,7 @@ Both paths share the same `mcp.NewMCPServer(conf)` and the same `config.yaml`, s
 | Protocol | stdin/stdout JSON-RPC, no listening port | `POST /mcp` Streamable HTTP, `127.0.0.1:8338` by default |
 | Tools | the same set of up to 5 tools | the same set of up to 5 tools |
 | Exclusive | Node shim only resolves the platform package and `spawn`s it; no postinstall, no runtime download | `/dashboard/`, `/metrics`, `/__admin`, `auth_token`, SSE progress |
-| Config | falls back to in-memory `mode: engine` defaults; point `WEBSEARCH_MCP_CONFIG` at a personalized `config.yaml` | `start` writes a complete preset `config.yaml` on first run |
+| Config | falls back to in-memory `mode: mcphub` defaults (recommended for zero-key use); point `WEBSEARCH_MCP_CONFIG` at a personalized `config.yaml` | `start` writes a complete preset `config.yaml` on first run |
 
 > **The HTTP daemon is the full-featured form.** stdio is not a stripped-down build, and it is not a thin client that starts the daemon: the Node shim only `spawn`s a binary, and that Go binary is already a complete MCP server — it simply listens on no port and has no management / observability surface. Config files are interchangeable between the two; see [docs/configuration.en.md](docs/configuration.en.md) for the field differences.
 
@@ -164,7 +164,7 @@ npm i -g websearch-mcp-cli
 ```
 
 > **Important: a fresh install only gets you "it runs". Getting the best results requires a personalized config.**
-> With no config file the stdio binary uses in-memory defaults (`mode: engine`): search works, but you miss the zero-key hosted-MCP cascade, multi-provider key pools, academic-source weighting, fetch fallbacks, proxy handling, language and result budgets — the parts that actually decide result quality. The same server behaves very differently with a scenario-tuned config.
+> With no config file the stdio binary uses in-memory defaults (`mode: mcphub`, the zero-key hosted-MCP cascade): search works, but multi-provider key pools, academic-source weighting, fetch fallbacks, proxy handling, language and result budgets still need a personalized config. Generate a preset with `websearch-mcp-cli init --preset free|local|academic|apipool`, then adjust as needed.
 
 **Read the docs yourself, or have your agent read them** (recommended, saves time): humans start with the tuning path in [docs/HUMAN_GUIDE.en.md](docs/HUMAN_GUIDE.en.md) and the full reference in [docs/configuration.en.md](docs/configuration.en.md); agents should read [docs/AGENT_GUIDE.en.md](docs/AGENT_GUIDE.en.md) plus `docs/configuration.en.md` and `config.example.yaml`.
 
@@ -192,7 +192,7 @@ Finally tell me the exact absolute path to put in WEBSEARCH_MCP_CONFIG and how t
 verify it took effect.
 ```
 
-Then export `WEBSEARCH_MCP_CONFIG=/abs/path/to/config.yaml` before launching dsh (the plugin shim turns it into `-c`); other clients can set the same variable under `mcpServers.websearch.env`, or pass `args: ["-c", "/abs/path/config.yaml"]`. Tune first: `mode` (`mcphub` for zero key / `apipool` with keys / `engine` fully local), `mcp_hub.preset` and `fallback_engines`, `sk_list`, system proxy, `language`, `fetch_mode`, academic engine switches, result count and timeout budgets, `cache`.
+Then export `WEBSEARCH_MCP_CONFIG=/abs/path/to/config.yaml` before launching dsh (the plugin shim turns it into `-c`); other clients can set the same variable under `mcpServers.websearch.env`, or pass `args: ["-c", "/abs/path/config.yaml"]`. Tune first: `mode` (`mcphub` for zero key / `apipool` with keys / `engine` fully local), `mcp_hub.servers` and `fallback_engines`, `sk_list`, system proxy, `language`, `fetch_mode`, academic engine switches, result count and timeout budgets, `cache`.
 
 Non-`web` profiles, the platform matrix, checksums, permission disclosure and troubleshooting: [docs/installation.en.md](docs/installation.en.md#npm--dsh-plugin-distribution). Packaging and release notes: [npm/README.md](npm/README.md).
 
@@ -200,7 +200,7 @@ Non-`web` profiles, the platform matrix, checksums, permission disclosure and tr
 
 ## Search Modes at a Glance
 
-The single `mode` field decides the engine group: **use `mcphub` for zero-key deployments** (hosted-MCP cascade with cooldown and local-engine/Bing degradation); **use `apipool` when API keys are available** (multi-provider key rotation with automatic failover and web-engine fallback). `engine` remains the choice when only local web engines are needed and MCP is not desired; `baidu` / `tavily` / `exa` / `anysearch` / `doubao` / `yuanbao` / `firecrawl` / `youcom` are single-provider modes (the first six require a key; Firecrawl works keyless, and You.com falls back to its free tier which requires a proxy by default; auto-fallback on failure); `hybrid` runs all engines concurrently. `mcphub` also supports `rotation_engines` to share load with local engines and automatically enables/skips proxy-required upstreams. Single-provider modes that require a key auto-degrade to `engine`; the keyless tiers of AnySearch / Firecrawl / You.com do not.
+The single `mode` field decides the engine group (`mcphub` is the zero-config default): **use `mcphub` for zero-key deployments** (hosted-MCP cascade with cooldown and local-engine/Bing degradation); **use `apipool` when API keys are available** (multi-provider key rotation with automatic failover and web-engine fallback). `engine` remains the choice when only local web engines are needed and MCP is not desired; `baidu` / `tavily` / `exa` / `anysearch` / `doubao` / `yuanbao` / `firecrawl` / `youcom` are single-provider modes (the first six require a key; Firecrawl works keyless, and You.com falls back to its free tier which requires a proxy by default; auto-fallback on failure); `hybrid` runs all engines concurrently. `mcphub` also supports `rotation_engines` to share load with local engines and automatically enables/skips proxy-required upstreams. Single-provider modes that require a key auto-degrade to `engine`; the keyless tiers of AnySearch / Firecrawl / You.com do not.
 
 Participating engines per mode, key-signup links, `sk_list` multi-key rotation, and per-engine rate limits: [docs/search.en.md](docs/search.en.md).
 
