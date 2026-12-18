@@ -38,18 +38,11 @@ type firecrawlResult struct {
 }
 
 func parseSearch(name string, res toolResult, max int) ([]core.SearchResult, error) {
-	switch name {
-	case "parallel":
-		return parseParallelSearch(res, max)
-	case "firecrawl":
-		return parseFirecrawlSearch(res, max)
-	case "exa":
-		return parseExaSearch(res.Text, max)
-	case "anysearch":
-		return parseAnysearchSearch(res.Text, max)
-	default:
+	p, ok := lookupPreset(name)
+	if !ok || p.parseSearch == nil {
 		return nil, errors.New(i18n.T("provider.mcphub.unknown_preset", "Name", name))
 	}
+	return p.parseSearch(res, max)
 }
 
 func parseParallelSearch(res toolResult, max int) ([]core.SearchResult, error) {
@@ -246,18 +239,11 @@ func parseAnysearchSearch(text string, max int) ([]core.SearchResult, error) {
 }
 
 func parseFetch(name string, res toolResult) (string, error) {
-	switch name {
-	case "parallel":
-		return parseParallelFetch(res)
-	case "firecrawl":
-		return parseFirecrawlFetch(res)
-	case "exa":
-		return parseExaFetch(res.Text)
-	case "anysearch":
-		return parseAnysearchFetch(res)
-	default:
+	p, ok := lookupPreset(name)
+	if !ok || p.parseFetch == nil {
 		return "", errors.New(i18n.T("provider.mcphub.unknown_preset", "Name", name))
 	}
+	return p.parseFetch(res)
 }
 
 func parseParallelFetch(res toolResult) (string, error) {

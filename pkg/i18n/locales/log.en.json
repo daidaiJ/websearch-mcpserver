@@ -112,6 +112,8 @@
   "log.mcp.smartsearch_overflow_persist_failed_falling_back": "smartsearch overflow persist failed, falling back to inline return: {{.err}}",
   "log.mcp.smartsearch_rendered_result_of_chars_exceeds": "smartsearch rendered result of {{.charCount}} chars exceeds the inline limit {{.limit}}, persisted to disk: {{.path}}",
   "log.mcp.smartsearch_result_reference_creation_failed_falling": "smartsearch result reference creation failed, falling back to inline return: {{.err}}",
+  "log.mcp.tool_response_persist_failed_falling_back": "tool output overflow persist failed, falling back to inline return: {{.err}}",
+  "log.mcp.tool_response_persisted_over_limit": "tool output of {{.chars}} chars exceeds the unified inline limit {{.limit}}, persisted to disk: {{.path}}",
   "log.mcp.fetch_top_n_skipped_no_proxy": "fetch_top_n skipped no-proxy blocklisted host: {{.u}} ({{.err}})",
   "log.mcp.webfetch_fetch_failed_trying_fallback_to": "webfetch fetch failed ({{.err}}), trying fallback to Jina Reader",
   "log.mcp.webfetch_initialization_failed": "WebFetch initialization failed: {{.err}}",

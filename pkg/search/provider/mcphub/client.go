@@ -26,11 +26,15 @@ const defaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 // 自身文本不本地化；用户可见的描述用 provider.mcphub.empty_results 文案包裹。
 var ErrEmptyResults = errors.New("mcphub: empty results")
 
-// toolResult 一次 MCP tools/call 的结果：结构化内容优先，纯文本兜底。
-type toolResult struct {
+// ToolResult 一次 MCP tools/call 的结果：结构化内容优先，纯文本兜底。
+// 自定义上游的解析函数通过它读取返回值。
+type ToolResult struct {
 	Structured map[string]any
 	Text       string
 }
+
+// toolResult 包内旧名，与 ToolResult 等价。
+type toolResult = ToolResult
 
 // toolCaller 抽出 MCP 调用，便于轮转/降级逻辑单测。
 type toolCaller interface {

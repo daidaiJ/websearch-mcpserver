@@ -48,6 +48,7 @@ type Config struct {
 	AuthToken          string              `mapstructure:"auth_token"`           // 业务端点 Bearer token，空 = 不鉴权；环境变量 WEBSEARCH_TOKEN
 	MCPStateless       bool                `mapstructure:"mcp_stateless"`        // MCP 无状态 HTTP 模式：每个 POST 独立处理，无需 initialize 握手与 Mcp-Session-Id 会话（对齐 MCP 2026-07-28 stateless-first 方向），便于水平扩展；代价是 GET SSE 长连与 sampling/elicitation 等服务端主动交互不可用（本项目未使用，见 mcp/server.go RegisterRouter）
 	MCPResources       *bool               `mapstructure:"mcp_resources"`        // MCP Resource 观测开关（search://capabilities 与 search://health）：只读、结构上不含密钥、不占工具槽位；省略 = 启用，显式 false 关闭
+	MCPProjectParam    *bool               `mapstructure:"mcp_project_param"`    // MCP 工具输入 Schema 是否暴露内部 project 参数：省略 = 启用（向后兼容），显式 false 隐藏；调用归属仍从 X-WebSearch-Project 请求头读取
 	UpstreamTimeoutSec int                 `mapstructure:"upstream_timeout_sec"` // API 上游超时（秒），默认 30；显式 0 = 不设超时（有挂起风险）
 	LogLevel           string              `mapstructure:"log_level"`
 	Language           string              `mapstructure:"language"` // 语言模式：auto（默认，按系统语言适配）/ zh / en；作用于日志、MCP 工具描述与 WebUI（环境变量 WEBCRAWLER_LANGUAGE）
@@ -1695,6 +1696,16 @@ func (c Config) CacheEnabled() bool {
 func (c Config) ResourcesEnabled() bool {
 	if c.MCPResources != nil {
 		return *c.MCPResources
+	}
+	return true
+}
+
+// ProjectParamEnabled MCP 工具输入 Schema 是否暴露内部 project 参数。
+// 未显式配置时默认开启（兼容既有客户端）；显式 false 时从全部工具 Schema
+// 移除 project 字段，调用归属改由 X-WebSearch-Project 请求头提供。
+func (c Config) ProjectParamEnabled() bool {
+	if c.MCPProjectParam != nil {
+		return *c.MCPProjectParam
 	}
 	return true
 }

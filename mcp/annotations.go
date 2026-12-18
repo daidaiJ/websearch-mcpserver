@@ -14,3 +14,16 @@ func readOnlyAnnotations(openWorld, idempotent bool) *mcp.ToolAnnotations {
 		OpenWorldHint:   &openWorld,
 	}
 }
+
+// mutatingAnnotations describes tools that write local state or remote
+// resources. openWorld marks tools whose inputs touch external/unbounded
+// sources; destructive marks tools that may overwrite generated files on disk;
+// idempotent marks repeated calls with the same inputs that do not change state.
+func mutatingAnnotations(openWorld, destructive, idempotent bool) *mcp.ToolAnnotations {
+	return &mcp.ToolAnnotations{
+		ReadOnlyHint:    false,
+		DestructiveHint: &destructive,
+		IdempotentHint:  idempotent,
+		OpenWorldHint:   &openWorld,
+	}
+}

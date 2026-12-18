@@ -104,6 +104,8 @@ mcp_stateless: false        # Stateless MCP HTTP mode (default false = stateful)
                             # request-response, so stateless mode loses nothing
 mcp_resources: true         # MCP Resource observability (default true): search://capabilities and
                             # search://health — read-only, secret-free, no tool slot; false to disable
+mcp_project_param: true     # Whether MCP tool input schemas expose the internal project parameter (default true);
+                            # false hides it from all tool schemas while attribution still reads X-WebSearch-Project
 log_level: info             # debug / info / warn / error
 language: auto              # auto / zh / en; auto follows the system language (Windows user
                             # default locale, POSIX LC_ALL/LC_MESSAGES/LANG on Unix) and falls back
@@ -476,10 +478,11 @@ pdf_parser:
 #   enhance: true         # Local scoring enhancement (RRF fusion + lexical alignment + domain quality + boosts + threshold), default true
 #   primary_source_boost: true # Official primary-source boost for data/statistics intents (FirstData-style authority tiers), default true
 #   relevance_threshold: 0.05  # Relevance threshold after enhancement; below this is filtered (Top-1 protected), default 0.05
-#   inline_max_chars: 32768    # Inline char limit for the rendered response; over the limit the whole result is dumped to a
+#   inline_max_chars: 32768    # smartsearch rendered-response inline char limit; over the limit the whole result is dumped to a
 #                              # temp file (search-*.md under cleanfetch.file_output_dir, kept 7 days). The response keeps
 #                              # the provenance header / stats / file path / read hint / failure list. 0 = default 32768,
-#                              # negative = disable dumping (always inline)
+#                              # negative = disable smartsearch dumping (always inline); other tools share a fixed 32768-char
+#                              # ceiling (oversized text is dumped with a result_ref and head/tail preview)
 #   off_topic_guard: shadow    # Off-topic bucket guard: shadow (default, suspected decoy buckets are only logged to the
 #                              # failure list, results kept) / enforce (whole bucket dropped and reported) / off
 #   engine_timeout_sec: 10     # Per-engine soft timeout (seconds): a timed-out engine is reported as timeout in the
@@ -540,7 +543,11 @@ pdf_parser:
 # latter your configured key); allowances are separate but share the egress IP.
 # Outbound calls forward the inbound MCP request's User-Agent (the agent host's real UA);
 # stdio, background work, or an invalid UA falls back to the built-in desktop UA.
-# Custom upstream config design draft: docs/mcphub-custom-upstream-design.md (not implemented yet).
+# Time filtering: only firecrawl's firecrawl_search accepts tbs (custom date range from smartsearch.time_range);
+# parallel / anysearch / exa MCP tools have no time field and ignore the filter; an explicit time_range whose
+# result backend did not apply it gets a response-header notice.
+# Custom MCP upstreams can be registered by Go extension packages (mcphub.RegisterUpstream; see docs/extending.en.md);
+# the config-only upstream DSL draft lives in docs/mcphub-custom-upstream-design.md (not implemented yet).
 # mcp_hub:
 #   enabled: true
 #   strategy: priority      # priority (default, stability first) / round-robin
@@ -729,10 +736,11 @@ dashboard:
 | Field | Default | Notes |
 |-------|---------|-------|
 | `port` | 8338 | stop/kill/status also use this port when no config |
-| `mode` | engine | Selects permitted sources; only enabled fallbacks can be used, while keyless AnySearch can use its anonymous tier |
+| `mode` | mcphub | Zero-key hosted MCP cascade by default; selects permitted sources, only enabled fallbacks can be used, while keyless AnySearch can use its anonymous tier |
 | `baidu.enabled` / `tavily.enabled` / `exa.enabled` / `anysearch.enabled` / `doubao.enabled` / `yuanbao.enabled` / `tinyfish.enabled` / `keenable.enabled` / `firecrawl.enabled` / `youcom.enabled` | true (omitted) | Independent API source switches; false keeps keys and applies to every mode, including anonymous AnySearch; Firecrawl/You.com keyless tiers do not auto-join hybrid |
 | `dashboard.write_allowed_networks` | [] | Independent source allowlist for runtime and authenticated operations. Loopback-only by default. An invalid entry makes the entire list fall back to loopback. |
 | `mcp_resources` | true | MCP Resource observability toggle: `search://capabilities` and `search://health`, read-only, secret-free, no tool slot |
+| `mcp_project_param` | true | Internal `project` parameter in MCP tool input schemas; false hides it from all tool schemas while attribution still reads the `X-WebSearch-Project` header |
 | `mcp_stateless` | false | Stateless MCP HTTP mode: each POST handled independently, no session handshake, easier horizontal scaling; GET SSE returns 405 |
 | `baidu.web_enabled` | false | Baidu web search engine disabled by default (CAPTCHA-blocked in testing); may be enabled explicitly with clean egress IPs |
 | `network` | china | Academic adapter region, not web-source selection, proxy control or Doubao site filtering |
@@ -842,7 +850,7 @@ Each JSONL line carries `total_ms` and `trace`; when the call declares a budget 
 | `smartsearch.enhance` | true | Local scoring enhancement |
 | `smartsearch.primary_source_boost` | true | Official primary-source boost for data/statistics intents (FirstData-style authority tiers: `.gov`/`.gov.cn`, World Bank, IMF, etc.); false disables this branch |
 | `smartsearch.relevance_threshold` | 0.05 | Relevance threshold after enhancement |
-| `smartsearch.inline_max_chars` | 32768 | Inline char limit for the rendered response; over the limit the whole result is dumped to a temp file (search-*.md under fetchdata/, kept 7 days; the response keeps path and failure list). 0 = default, negative = disable dumping |
+| `smartsearch.inline_max_chars` | 32768 | smartsearch rendered-response inline char limit; over the limit the whole result is dumped to a temp file (search-*.md under fetchdata/, kept 7 days; the response keeps path and failure list). 0 = default, negative = disable smartsearch dumping; other tools share a fixed 32768-char ceiling (dump + `result_ref` with head/tail preview) |
 | `smartsearch.off_topic_guard` | shadow | Off-topic bucket guard mode: shadow logs without dropping / enforce drops the whole bucket and reports / off disables |
 | `smartsearch.engine_timeout_sec` | 10 | Per-engine soft timeout (seconds): a timed-out engine is reported as `timeout` in the failure list while other engines still return results; negative = rely on the request ctx deadline only |
 | `so360.enabled` | false | 360 search engine (so.com, second Chinese index, keyless, direct-connect reachable from CN; verified 2026-10-06) |
@@ -896,4 +904,4 @@ port: 8338
 mode: mcphub
 ```
 
-Runs with zero API keys using Baidu web search + Bing + academic search engines.
+Runs with zero API keys: the default mcphub mode cascades through hosted MCP servers (parallel → anysearch → exa → firecrawl), degrades through fallback_engines and finally Bing, with academic search engines enabled.

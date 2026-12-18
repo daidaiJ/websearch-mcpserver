@@ -128,7 +128,7 @@ autostart.vbs
 
 > "Zero config" = the first start writes a preset `config.yaml` identical to `config.example.yaml`; edit that file for port/keys/mode. The daemon listens on `127.0.0.1` by default; when opening the network (`host: 0.0.0.0`), configure `auth_token` to protect business endpoints.
 >
-> To use the zero-key hosted-MCP cascade, set `mode: mcphub` in that file (`mcp_hub.enabled` defaults to on).
+> The preset `config.yaml` already defaults to `mode: mcphub` (zero-key hosted-MCP cascade, `mcp_hub.enabled` defaults to on); set `mode: engine` only for local web engines without MCP.
 
 Or use MCP Hooks for session auto start/stop (Qwen Code example; full details in [docs/installation.md](docs/installation.md)):
 

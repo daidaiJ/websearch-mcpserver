@@ -153,8 +153,7 @@ func doWebSearch(ctx context.Context, req *mcp.CallToolRequest, query, intent st
 	lookbackDays := timeRangeMonths * 30
 	cacheQuery := webSearchCacheQuery(query, timeRangeMonths, n, opts.domainFilter)
 	requestCache := requestSearchCache()
-	_, supportsTimeRange := searchapi.(search.SearchTimeRanger)
-	notice := timeRangeNotAppliedNotice(opts.timeRangeExplicit, lookbackDays, engineName, timeRangeMonths, supportsTimeRange)
+	notice := timeRangeNotAppliedNotice(opts.timeRangeExplicit, lookbackDays, engineName, timeRangeMonths, supportsTimeRange(searchapi))
 	if !opts.domainFilter.Empty() {
 		ctx = searchcore.WithDomainFilter(ctx, opts.domainFilter)
 	}
@@ -165,7 +164,11 @@ func doWebSearch(ctx context.Context, req *mcp.CallToolRequest, query, intent st
 		if err != nil {
 			log.ErrorT("log.mcp.cache_query_error_skipping_cache", "err", err)
 		} else if rec != nil && !rec.Academic {
-			if result, ok := finishCachedWebSearch(req, ctx, rec, hitType, query, intent, cacheQuery, requestCache, opts.maxContentChars, notice); ok {
+			cachedNotice := notice
+			if parsed, parseErr := rec.GetRawResults(); parseErr == nil {
+				cachedNotice = timeRangeNotAppliedNotice(opts.timeRangeExplicit, lookbackDays, engineName, timeRangeMonths, timeRangeAppliedByResults(searchapi, parsed, lookbackDays))
+			}
+			if result, ok := finishCachedWebSearch(req, ctx, rec, hitType, query, intent, cacheQuery, requestCache, opts.maxContentChars, cachedNotice); ok {
 				cacheHit = true
 				if parsed, parseErr := rec.GetRawResults(); parseErr == nil {
 					resultCount = len(parsed)
@@ -185,7 +188,7 @@ func doWebSearch(ctx context.Context, req *mcp.CallToolRequest, query, intent st
 					results = applyContentBudget(results, opts.maxContentChars)
 					// 缓存命中不带诊断：失败清单不写入缓存（与学术搜索同策略）
 					prov := cacheProvenance(rec.CreatedAt)
-					prov.notice = notice
+					prov.notice = timeRangeNotAppliedNotice(opts.timeRangeExplicit, lookbackDays, engineName, timeRangeMonths, timeRangeAppliedByResults(searchapi, results, lookbackDays))
 					return finishWebSearch(ctx, req, query, intent, cacheQuery, results, nil, 0, prov, requestCache)
 				}
 			}
@@ -200,17 +203,17 @@ func doWebSearch(ctx context.Context, req *mcp.CallToolRequest, query, intent st
 	// 优先使用 per-request 诊断入口（并发请求互不覆盖），并下传请求 ctx；
 	// 其次 ctx 入口，最后回退旧接口
 	searchEnd := trace.Begin(ctx, "search")
-	_, timeApplied := searchapi.(search.SearchTimeRanger)
+	usedFallback := false
 	switch searcher := searchapi.(type) {
 	case searchcore.ContextDiagnosticsSearcher:
-		if _, ok := searchapi.(search.SearchTimeRanger); ok {
+		if supportsTimeRange(searchapi) {
 			results, diag, err = searcher.SearchRawWithTimeRangeContextDiagnostics(ctx, query, lookbackDays)
 		} else {
 			results, diag, err = searcher.SearchRawContextDiagnostics(ctx, query)
 		}
 		haveDiag = true
 	case searchcore.DiagnosticsSearcher:
-		if _, ok := searchapi.(search.SearchTimeRanger); ok {
+		if supportsTimeRange(searchapi) {
 			results, diag, err = searcher.SearchRawWithTimeRangeDiagnostics(query, lookbackDays)
 		} else {
 			results, diag, err = searcher.SearchRawDiagnostics(query)
@@ -231,7 +234,7 @@ func doWebSearch(ctx context.Context, req *mcp.CallToolRequest, query, intent st
 			log.ErrorT("log.mcp.primary_search_engine_failed_falling_back", "err", err)
 			results, err = fallbackSearch.SearchRawContext(ctx, query)
 			engineName = "bing"
-			timeApplied = false
+			usedFallback = true
 			haveDiag = false // 回退改用单引擎，主编排的诊断不再归属本次响应
 			// 回退也失败时，错误信息带上主引擎失败原因，保证空结果可归因
 			if err != nil {
@@ -245,6 +248,7 @@ func doWebSearch(ctx context.Context, req *mcp.CallToolRequest, query, intent st
 		}
 	}
 	searchEnd(err)
+	timeApplied := !usedFallback && timeRangeAppliedByResults(searchapi, results, lookbackDays)
 	notice = timeRangeNotAppliedNotice(opts.timeRangeExplicit, lookbackDays, engineName, timeRangeMonths, timeApplied)
 
 	if engineName == "baidu_api" && len(results) > 0 && results[0].Engine == "baidu_web" {
@@ -285,6 +289,31 @@ func doWebSearch(ctx context.Context, req *mcp.CallToolRequest, query, intent st
 	resultCount = len(results)
 	prov := provenance{retrievedAt: time.Now(), notice: notice}
 	return finishWebSearch(ctx, req, query, intent, cacheQuery, results, responseDiagnostics(diag, haveDiag), cacheTTLForMonths(timeRangeMonths), prov, requestCache)
+}
+
+// supportsTimeRange reports whether the searcher exposes any time-range entry.
+func supportsTimeRange(api search.SearchInf) bool {
+	if _, ok := api.(search.SearchTimeRanger); ok {
+		return true
+	}
+	_, ok := api.(search.ContextTimeRanger)
+	return ok
+}
+
+// timeRangeAppliedByResults resolves the per-call answer. Conditional
+// orchestrators (mcphub) implement TimeRangeResultReporter because only some
+// upstreams accept a time filter; others report static capability.
+func timeRangeAppliedByResults(api search.SearchInf, results []search.SearchResult, lookbackDays int) bool {
+	if lookbackDays <= 0 {
+		return false
+	}
+	if reporter, ok := api.(searchcore.TimeRangeResultReporter); ok {
+		if len(results) == 0 {
+			return false
+		}
+		return reporter.TimeRangeAppliedFor(results[0].Engine, lookbackDays)
+	}
+	return supportsTimeRange(api)
 }
 
 // timeRangeNotAppliedNotice returns the response notice shown when the caller

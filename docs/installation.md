@@ -302,7 +302,7 @@ Skill 只从明确的当前工作区、项目名或已确认项目根目录获�
 
 升级后刷新工具清单，再使用 Skill 抓取公开网页，在控制台调用主行核对应用与项目。工具旧版本没有 `project` 时，Skill 不传该字段。Skill 未加载、上下文缺少项目或 Agent 漏传时会保持未标注；这是自报标签，不是操作系统核验的身份，也不能还原旧历史。
 
-高级客户端仍可使用已有 `X-WebSearch-Project` / `X-WebSearch-Client` 请求头；合法逐调用 `project` 优先于项目头，缺少或无效时回退。通用客户端名不能证明宿主应用，无法确定时保持未识别。完整优先级见[控制中心归属规则](dashboard.md#搜索调用用量)。
+高级客户端仍可使用已有 `X-WebSearch-Project` / `X-WebSearch-Client` 请求头；合法逐调用 `project` 优先于项目头，缺少或无效时回退。若设置 `mcp_project_param: false`，工具 Schema 不再暴露 `project`，请改用 `X-WebSearch-Project` 请求头传递。通用客户端名不能证明宿主应用，无法确定时保持未识别。完整优先级见[控制中心归属规则](dashboard.md#搜索调用用量)。
 
 ### Cursor / 其他客户端
 

@@ -27,6 +27,11 @@ port: 8338
 # 客户端按需读取才有开销；不需要时显式关闭。
 # mcp_resources: true
 
+# MCP 工具输入 Schema 的内部 project 参数（默认启用）：用于调用归属统计。
+# 显式设为 false 时从全部工具 Schema 隐藏该参数；归属仍可通过 X-WebSearch-Project
+# 请求头传递，严格 Schema 下客户端再传 project 会被拒绝。
+# mcp_project_param: true
+
 # API 上游超时（秒），默认 30；显式 0 = 不设超时（上游黑洞时请求可能永久挂起，不建议）
 # upstream_timeout_sec: 30  # API 上游超时（秒），0 = 不设超时
 
@@ -551,8 +556,9 @@ log:
 #   enhance: true         # 是否启用本地评分增强（RRF 融合 + 词汇对齐 + 域名品质 + 多层 Boost + 阀值过滤），默认 true
 #   primary_source_boost: true # 数据/统计意图下的官方一手源加分（FirstData 式权威层级：.gov/.gov.cn、世界银行、IMF 等），默认 true
 #   relevance_threshold: 0.05  # 增强后相关性阀值，final_score < 该值的结果被过滤（Top-1/每引擎保底不受影响），默认 0.05
-#   inline_max_chars: 32768    # 渲染响应内联字符上限，超限整体落盘临时文件（fetchdata/ 下 search-*.md，保留 7 天），
-#                              # 响应内保留溯源头/统计/路径/读取提示/失败清单；0 = 默认 32768，负数 = 禁用落盘恒内联
+#   inline_max_chars: 32768    # smartsearch 渲染响应内联字符上限，超限整体落盘临时文件（fetchdata/ 下 search-*.md，保留 7 天），
+#                              # 响应内保留溯源头/统计/路径/读取提示/失败清单；0 = 默认 32768，负数 = 禁用 smartsearch 落盘恒内联；
+#                              # 其它工具的文本输出固定统一上限 32768 字符，超限同样落盘并返回 result_ref（保留开头/结尾预览）
 #   off_topic_guard: shadow    # off-topic 整桶守卫：shadow（默认，疑似诱饵整桶只记失败清单不丢弃）/
 #                              # enforce（整桶丢弃并透出失败清单）/ off（完全关闭）
 #   engine_timeout_sec: 10     # 单引擎软超时（秒）：超时引擎按 timeout 进失败清单，其余引擎结果照常返回；
@@ -603,6 +609,8 @@ log:
 # 零 Key 托管 MCP 级联 hub（可选）
 # mode=mcphub 时作为搜索引擎；fetch_mode 非 off 时增强 cleanfetch（mcphub 模式下复用搜索 hub 的冷却与 Key 池）
 # 调用上游时透传入站 MCP 请求的 User-Agent（agent 宿主的真实 UA）；无则回退内置桌面 UA
+# 时间过滤：仅 firecrawl 的 firecrawl_search 支持 tbs（按 smartsearch.time_range 生成自定义日期区间）；
+# parallel / anysearch / exa 的 MCP 工具无时间字段，会忽略过滤；显式 time_range 且结果未应用时响应头提示
 # ==============================================
 # mcp_hub:
 #   enabled: true

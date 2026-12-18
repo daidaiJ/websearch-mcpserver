@@ -18,6 +18,7 @@ type fakeCall struct {
 	server string
 	tool   string
 	key    string
+	args   map[string]any
 }
 
 type fakeCaller struct {
@@ -28,9 +29,9 @@ type fakeCaller struct {
 	keyErrs map[string]error
 }
 
-func (f *fakeCaller) Call(_ context.Context, s *server, tool string, _ map[string]any, _ time.Duration, key string) (toolResult, error) {
+func (f *fakeCaller) Call(_ context.Context, s *server, tool string, args map[string]any, _ time.Duration, key string) (toolResult, error) {
 	f.mu.Lock()
-	f.calls = append(f.calls, fakeCall{server: s.name, tool: tool, key: key})
+	f.calls = append(f.calls, fakeCall{server: s.name, tool: tool, key: key, args: args})
 	f.mu.Unlock()
 	if err := f.keyErrs[key]; err != nil {
 		return toolResult{}, err
@@ -365,7 +366,7 @@ func TestBuildServerRejectsUnknownPreset(t *testing.T) {
 
 func TestBuildServerProxyDefaults(t *testing.T) {
 	s, err := buildServer(config.MCPHubServerConfig{Name: "exa"})
-	if err != nil || s.proxy != proxyPrefer {
+	if err != nil || s.proxy != ProxyPrefer {
 		t.Fatalf("exa preset should prefer proxy (use it when available, direct otherwise): %+v err=%v", s, err)
 	}
 	if !s.Available() {
@@ -373,12 +374,12 @@ func TestBuildServerProxyDefaults(t *testing.T) {
 	}
 	required := true
 	s, err = buildServer(config.MCPHubServerConfig{Name: "exa", RequiresProxy: &required})
-	if err != nil || s.proxy != proxyRequire {
+	if err != nil || s.proxy != ProxyRequire {
 		t.Fatalf("explicit true should hard-require a proxy: %+v err=%v", s, err)
 	}
 	disabled := false
 	s, err = buildServer(config.MCPHubServerConfig{Name: "exa", RequiresProxy: &disabled})
-	if err != nil || s.proxy != proxyDirect {
+	if err != nil || s.proxy != ProxyDirect {
 		t.Fatalf("explicit override should win: %+v err=%v", s, err)
 	}
 }
@@ -758,5 +759,125 @@ func TestHubQuotaErrorCoolsServer(t *testing.T) {
 	}
 	if after := len(fake.snapshot()); after != before {
 		t.Fatalf("quota-cooled server should not be called again: before=%d after=%d", before, after)
+	}
+}
+
+func TestFirecrawlTBS(t *testing.T) {
+	now := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	if got := firecrawlTBS(90, now); got != "cdr:1,cd_min:9/19/2026,cd_max:12/18/2026" {
+		t.Fatalf("firecrawlTBS(90) = %q", got)
+	}
+	if got := firecrawlTBS(1, now); got != "cdr:1,cd_min:12/17/2026,cd_max:12/18/2026" {
+		t.Fatalf("firecrawlTBS(1) = %q", got)
+	}
+	if got := firecrawlTBS(0, now); got != "" {
+		t.Fatalf("unlimited lookback must omit tbs, got %q", got)
+	}
+}
+
+func firecrawlToolResult(url string) toolResult {
+	return toolResult{Structured: map[string]any{"success": true, "data": map[string]any{
+		"web": []any{map[string]any{"url": url, "title": "F", "description": "body"}},
+	}}}
+}
+
+func TestHubFirecrawlTimeRangeArgs(t *testing.T) {
+	fake := &fakeCaller{results: map[string]toolResult{
+		"firecrawl": firecrawlToolResult("https://example.com/f"),
+	}}
+	h, err := newHub(testConfig("firecrawl"), testProxy, fake, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := h.SearchRawWithTimeRange("q", 90)
+	if err != nil || len(got) != 1 || got[0].Engine != "firecrawl_mcp" {
+		t.Fatalf("results=%+v err=%v", got, err)
+	}
+	call := fake.snapshot()[0]
+	tbs, _ := call.args["tbs"].(string)
+	if !strings.HasPrefix(tbs, "cdr:1,cd_min:") || !strings.Contains(tbs, ",cd_max:") || strings.Count(tbs, ",") != 2 {
+		t.Fatalf("firecrawl time search must inject custom tbs range, args=%v", call.args)
+	}
+	if !h.TimeRangeAppliedFor("firecrawl_mcp", 90) {
+		t.Fatal("firecrawl results should report the time filter as applied")
+	}
+
+	// Ordinary searches and explicit unlimited lookback must not send tbs.
+	if _, err := h.SearchRaw("q"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SearchRawWithTimeRange("q", 0); err != nil {
+		t.Fatal(err)
+	}
+	calls := fake.snapshot()
+	if len(calls) != 3 {
+		t.Fatalf("calls = %+v", calls)
+	}
+	for i := 1; i < 3; i++ {
+		if _, ok := calls[i].args["tbs"]; ok {
+			t.Fatalf("call %d should not carry tbs: %v", i, calls[i].args)
+		}
+	}
+}
+
+func TestHubNonTimeBackendIgnoresTimeRange(t *testing.T) {
+	fake := &fakeCaller{results: map[string]toolResult{
+		"parallel": parallelToolResult("https://example.com/p", "P"),
+	}}
+	cfg := testConfig("parallel", "firecrawl")
+	cfg.Strategy = "round-robin"
+	h, err := newHub(cfg, testProxy, fake, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := h.SearchRawWithTimeRange("q", 30)
+	if err != nil || len(got) != 1 || got[0].Engine != "parallel_mcp" {
+		t.Fatalf("results=%+v err=%v", got, err)
+	}
+	if _, ok := fake.snapshot()[0].args["tbs"]; ok {
+		t.Fatal("parallel MCP has no time field and must not receive guessed args")
+	}
+	if h.TimeRangeAppliedFor("parallel_mcp", 30) {
+		t.Fatal("parallel results must report time filter as not applied")
+	}
+	if !h.TimeRangeAppliedFor("firecrawl_mcp", 30) {
+		t.Fatal("firecrawl backend is capable when configured")
+	}
+	if h.TimeRangeAppliedFor("parallel_mcp", 0) || h.TimeRangeAppliedFor("unknown", 30) {
+		t.Fatal("unlimited/unmatched engines must not report applied")
+	}
+}
+
+type timeRangeEngine struct {
+	fakeEngine
+	lookbackSeen int
+	timeCalls    int
+}
+
+func (f *timeRangeEngine) SearchRawWithTimeRange(_ string, lookbackDays int) ([]core.SearchResult, error) {
+	f.timeCalls++
+	f.lookbackSeen = lookbackDays
+	return f.results, f.err
+}
+
+func TestHubEngineRotationTimeRangeAndLabelMapping(t *testing.T) {
+	eng := &timeRangeEngine{fakeEngine: fakeEngine{
+		name:    "baidu",
+		results: []core.SearchResult{{Title: "B", Url: "https://example.cn", Engine: "baidu"}},
+	}}
+	cfg := config.MCPHubConfig{RotationEngines: []string{"baidu_web"}}
+	h, err := newHub(cfg, nil, &fakeCaller{}, map[string]core.SearchInf{"baidu_web": eng})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := h.SearchRawWithTimeRange("q", 7)
+	if err != nil || len(got) != 1 || got[0].Engine != "baidu" {
+		t.Fatalf("results=%+v err=%v", got, err)
+	}
+	if eng.timeCalls != 1 || eng.lookbackSeen != 7 {
+		t.Fatalf("engine time calls=%d lookback=%d, want 1/7", eng.timeCalls, eng.lookbackSeen)
+	}
+	if !h.TimeRangeAppliedFor("baidu", 7) {
+		t.Fatal("engine result label must map back to rotation backend")
 	}
 }

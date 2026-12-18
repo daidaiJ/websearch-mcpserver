@@ -302,7 +302,7 @@ The skill uses only an explicit current workspace/project name or an already con
 
 Refresh the tool list after upgrading, use the skill to fetch a public page, and inspect application/project in the collapsed call row. The skill omits `project` when an older tool schema does not expose it. Missing skill/context or omitted arguments remain unlabeled. This is self-reported attribution, not OS-verified identity, and cannot reconstruct old untagged calls.
 
-Existing `X-WebSearch-Project` / `X-WebSearch-Client` headers remain available for advanced clients. A valid per-call `project` wins over the project header; missing/invalid labels fall back. Generic client names cannot identify their host. See [dashboard attribution rules](dashboard.en.md#search-call-usage) for precedence.
+Existing `X-WebSearch-Project` / `X-WebSearch-Client` headers remain available for advanced clients. A valid per-call `project` wins over the project header; missing/invalid labels fall back. With `mcp_project_param: false`, tool schemas no longer expose `project`, so pass attribution through the `X-WebSearch-Project` header instead. Generic client names cannot identify their host. See [dashboard attribution rules](dashboard.en.md#search-call-usage) for precedence.
 
 ### Cursor / Other Clients
 

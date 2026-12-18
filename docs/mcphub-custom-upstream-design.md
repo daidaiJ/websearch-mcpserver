@@ -1,6 +1,7 @@
 # 自定义 mcp_hub 上游设计（草案）
 
-> 状态：draft，供多设备协作评审；本次只落设计文档，不启用实现。
+> 状态：draft，供多设备协作评审；本文的纯配置上游 DSL 尚未启用实现。
+> 已落地的轻量扩展方式是通过 Go 扩展包调用 `mcphub.RegisterUpstream` 注册上游，见 [extending.md](extending.md) 与 `examples/youcom-hub`。
 > 目标读者：维护者、接入自定义 MCP 搜索/抓取服务的贡献者。
 
 ## 1. 问题与目标

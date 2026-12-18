@@ -14,6 +14,8 @@
   "tool.dump.snippet_line": "   excerpt: {{.Snippet}}",
   "tool.dump.file_path": "**file path**: `{{.Path}}`",
   "tool.dump.create_exhausted": "gave up creating the dump file after repeated retries",
+  "tool.response.overflow_notice": "the tool output spans {{.Chars}} characters and exceeds the unified inline limit ({{.Limit}} characters), so the full text was saved to a file; to keep context, only a head and tail preview follows below — see the reference and file path below for the complete content.",
+  "tool.response.omitted_marker": "\n\n… (middle content omitted to keep the response within limits; see the result_ref and file path above for the full text) …\n\n",
   "tool.init.search_not_initialized": "the search engine is not initialized; check the configuration",
   "tool.init.search_engine_failed": "failed to initialize the search engine",
   "tool.init.cache_namespace_failed": "failed to initialize the cache namespace",

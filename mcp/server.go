@@ -34,6 +34,7 @@ func NewMCPServer(conf config.Config, opts *mcp.ServerOptions) *mcp.Server {
 		Name:    "websearch server",
 		Version: serverVersion, // 与 search://capabilities 的版本同源（入口 main 注入，P1-10 回查对齐）
 	}, opts)
+	setServerProjectParamEnabled(server, conf.ProjectParamEnabled())
 
 	if err := initTraceDump(conf.TraceDump); err != nil {
 		log.WarnT("log.mcp.trace_dump_init_failed", "err", err)
@@ -143,7 +144,8 @@ func registerTools(server *mcp.Server, conf config.Config) {
 		addTool(server, &mcp.Tool{
 			Name:        "pdf_parser",
 			Description: pdfDesc,
-			Annotations: readOnlyAnnotations(true, false),
+			// 解析链路会写入/覆盖本地 .mineru 包内生成文件，并可上传远端 OCR。
+			Annotations: mutatingAnnotations(true, true, false),
 		}, PDFParserHandler)
 		log.InfoT("log.mcp.available_tool_pdf_parser")
 		setState("pdf_parser", "registered")

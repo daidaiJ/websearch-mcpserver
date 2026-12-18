@@ -389,6 +389,9 @@ func searchBatch(ctx context.Context, req *mcp.CallToolRequest, queries []string
 	if len(failures) > 0 {
 		text += "\n\n" + i18n.T("tool.search.batch_partial", "Errors", strings.Join(failures, "; "))
 	}
+	// 批量查询共享单次总预算：单条结果已各自受预算约束，合并后超限统一落盘，
+	// 尾部失败清单保留在结尾预览中。
+	text = budgetToolResponseText(text, toolResponseBudgetChars)
 	return textResult(text), nil, nil
 }
 

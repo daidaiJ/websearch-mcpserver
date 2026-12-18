@@ -128,7 +128,7 @@ autostart.vbs
 
 > 「零配置」= 首次启动自动生成与 `config.example.yaml` 相同的预设 `config.yaml`，改端口 / Key / 模式都改这一份文件。默认只监听 `127.0.0.1`；开放网卡（`host: 0.0.0.0`）时建议配置 `auth_token` 保护业务端点。
 >
-> 想用零 Key 托管 MCP 级联，把该文件的 `mode` 改为 `mcphub` 即可（`mcp_hub.enabled` 默认为开）。
+> 预设 `config.yaml` 默认已启用 `mode: mcphub`（零 Key 托管 MCP 级联，`mcp_hub.enabled` 默认为开）；只需纯本地网页引擎时把 `mode` 改为 `engine`。
 
 或通过 MCP Hooks 实现会话自动启停（Qwen Code 示例，完整说明见 [docs/installation.md](docs/installation.md)）：
 
