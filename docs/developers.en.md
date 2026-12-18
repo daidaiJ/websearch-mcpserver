@@ -194,6 +194,10 @@ go test -run=^$ -fuzz=FuzzValidateURLSecurity -fuzztime=30s ./mcp/
 
 CI runs a 10s window inside the `test` job (the seed corpus always runs with plain `go test`). A new crasher is written to `mcp/testdata/fuzz/`; commit that directory together with the fix.
 
+### MCP protocol contract tests
+
+Interface regression for the MCP service (four transports, tool schemas and annotations, the `project` switch, time-range notice, response budget and `result_ref`, HTTP auth) is covered offline by `mcp/contract_test.go` using the official go-sdk client; see [mcp-testing.en.md](mcp-testing.en.md) for the optional Inspector CLI smoke and coverage boundaries.
+
 ## 6. Where to Change What (by flow)
 
 - Cross-cutting request logic (cache, timeouts, params) → `mcp/tool_search.go` (`doWebSearch`).
