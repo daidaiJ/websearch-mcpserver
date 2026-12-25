@@ -35,7 +35,7 @@ stdio 二进制与 HTTP 服务使用同一配置 schema（`config.example.yaml` 
 
 | 项 | HTTP daemon | stdio CLI（`websearch-mcp-cli`） |
 |----|-------------|-------------------------------|
-| 配置是否必需 | `start` **必须**能读到配置文件 | **可选**：未找到文件时用内存默认值（`mode: engine`，Bing/学术默认开） |
+| 配置是否必需 | `start` **必须**能读到配置文件 | **可选**：未找到文件时用内存默认值（`mode: mcphub`，零 Key 托管级联 + Bing/学术默认开） |
 | `-c` / `WEBSEARCH_CONFIG` 指向不存在的文件 | 报错退出 | 报错退出（不会静默回落到默认值） |
 | `port` | 监听端口（默认 8338），admin / 控制台依赖 | **忽略**（不监听 HTTP） |
 | `host` | 监听地址（默认 `127.0.0.1`，只绑本机） | **忽略**（不监听 HTTP） |
@@ -46,7 +46,7 @@ stdio 二进制与 HTTP 服务使用同一配置 schema（`config.example.yaml` 
 **推荐最小配置（stdio，零 Key）**：
 
 ```yaml
-mode: engine
+mode: mcphub
 # port 可省略；写了也不生效
 ```
 
@@ -56,6 +56,10 @@ mode: engine
 
 ```bash
 ./websearch-mcp-cli init
+./websearch-mcp-cli init --preset cn-free     # 零 Key 默认（mcphub）
+./websearch-mcp-cli init --preset local       # 纯本地 engine
+./websearch-mcp-cli init --preset academic    # mcphub + 国际学术源
+./websearch-mcp-cli init --preset apipool     # 有 API Key
 ./websearch-mcp-cli -c ~/.config/websearch/config.yaml init
 ```
 
@@ -96,6 +100,8 @@ host: "127.0.0.1"           # 监听地址（默认 127.0.0.1，只绑本机；0
 auth_token: ""              # 业务端点鉴权 token（空 = 不鉴权；环境变量 WEBSEARCH_TOKEN）
 mcp_resources: true         # MCP Resource 观测（默认 true）：search://capabilities 与 search://health，
                             # 只读、不含密钥、不占工具槽位；false 关闭
+mcp_project_param: true     # MCP 工具输入 Schema 是否暴露内部 project 参数（默认 true）；
+                            # false = 从全部工具 Schema 隐藏，调用归属仍读取 X-WebSearch-Project 请求头
 mcp_stateless: false        # MCP 无状态 HTTP 模式（默认 false = 会话式）：true 时每个 POST 独立处理，
                             # 免 initialize 握手与 Mcp-Session-Id 会话，便于反向代理/负载均衡水平扩展；
                             # GET SSE 长连返回 405。本服务工具均为请求-响应式，无状态模式下功能无损
@@ -103,7 +109,7 @@ log_level: info             # debug / info / warn / error
 language: auto              # auto / zh / en；auto 按系统语言适配（Windows 用户默认区域、
                             # 类 Unix 的 LC_ALL/LC_MESSAGES/LANG），匹配不到中英时回落 en；
                             # 环境变量 WEBCRAWLER_LANGUAGE
-mode: engine                # baidu / apipool / tavily / exa / anysearch / doubao / yuanbao / firecrawl / youcom / hybrid / engine / mcphub
+mode: mcphub                # 默认零 Key 推荐；baidu / apipool / tavily / exa / anysearch / doubao / yuanbao / firecrawl / youcom / hybrid / engine / mcphub
 network: china              # 学术适配区域 china / international；不切换网页来源或豆包站点范围
 
 # 全局限流（对所有搜索引擎统一生效）
@@ -166,9 +172,12 @@ anysearch:
   enabled: true             # API 源开关；false 保留 api_key/sk_list，匿名档也禁用
   api_key: ""               # 环境变量: ANYSEARCH_API_KEY（sk_list 为空时自动作为单元素列表）
   sk_list: []               # 多 Key 轮询列表（优先级高于 api_key；重复 Key 自动去重）
-  num_results: 10           # 单次搜索结果数量（默认 10）
-  # 未配置任何 Key 时自动走匿名档（省略鉴权头，按出口 IP 限流，本端保守钳制 1/s·20/min）；
-  # 匿名档无 Key 轮转，失败由编排层切换下一来源（2026-10-06 出口实测可用）
+  num_results: 10           # 单次搜索结果数量（默认 10，上游上限 10）
+  zone: ""                  # 搜索区域偏好：cn / intl（省略 = 上游自动）
+  language: ""              # 结果语言偏好（BCP 47，如 zh / en；省略 = 上游自动）
+  # 未配置任何 Key 时自动走匿名档（省略鉴权头，按出口 IP 限流，上游 20 次/天、00:00 UTC 重置，
+  # 本端保守钳制 1/s·20/min）；匿名档无 Key 轮转，失败由编排层切换下一来源。
+  # /v1/extract 抽取能力接入 cleanfetch 远端抓取链（mcp_hub.fetch_mode 非 off 时）
 
 # 豆包联网搜索 Global / Custom（mode=doubao/hybrid；apipool 需显式加入 engines）
 # 开通: https://console.volcengine.com/search-infinity/web-search
@@ -477,9 +486,10 @@ pdf_parser:
 #   enhance: true         # 本地评分增强（RRF 融合 + 词汇对齐 + 域名品质 + 多层 Boost + 阀值过滤），默认 true
 #   primary_source_boost: true # 数据/统计意图下的官方一手源加分（FirstData 式权威层级），默认 true
 #   relevance_threshold: 0.05  # 增强后相关性阀值，低于此值过滤（Top-1 保护），默认 0.05
-#   inline_max_chars: 32768    # 渲染响应内联字符上限，超限整体落盘临时文件（cleanfetch.file_output_dir 目录下
+#   inline_max_chars: 32768    # smartsearch 渲染响应内联字符上限，超限整体落盘临时文件（cleanfetch.file_output_dir 目录下
 #                              # search-*.md，保留 7 天）；响应内保留溯源头/统计/路径/读取提示/失败清单。
-#                              # 0 = 默认 32768，负数 = 禁用落盘恒内联
+#                              # 0 = 默认 32768，负数 = 禁用 smartsearch 落盘恒内联；
+#                              # 其它工具的文本输出固定统一上限 32768 字符，超限同样落盘并返回 result_ref（保留开头/结尾预览）
 #   off_topic_guard: shadow    # off-topic 整桶守卫：shadow（默认，疑似诱饵整桶只记失败清单与日志、不丢弃结果）/
 #                              # enforce（整桶丢弃并在失败清单透出）/ off（完全关闭）
 #   engine_timeout_sec: 10     # 单引擎软超时（秒）：超时引擎按 timeout 进失败清单，其余引擎结果照常返回；
@@ -532,12 +542,16 @@ pdf_parser:
 
 # MCP Hub 零 Key 级联（可选，mode=mcphub 时作为搜索引擎）
 # fetch_mode 非 off 时，cleanfetch 远端抓取链按「同一批 MCP server（会渲染 JS，优先）、
-# 再供应商 fetch API（tinyfish/keenable，纯 HTTP 抓取）」顺序抓取
+# 再供应商 fetch API（tinyfish/keenable/anysearch extract，纯 HTTP 抓取）」顺序抓取
 # （需 cleanfetch.enabled=true；mode=mcphub 时复用搜索 hub）
 # 注意：托管 MCP 的 exa/anysearch 与 apipool 的同名供应商指向同一上游服务的不同入口
 # （前者多走匿名档、按出口 IP 限流；后者用你配置的 Key），两者额度口径独立但共用出口 IP。
 # 调用上游时透传入站 MCP 请求的 User-Agent（agent 宿主的真实 UA）；
 # stdio、后台任务或 UA 非法时回退内置桌面 UA。
+# 时间过滤：仅 firecrawl 的 firecrawl_search 支持 tbs（按 smartsearch.time_range 生成自定义日期区间）；
+# parallel / anysearch / exa 的 MCP 工具无时间字段，会忽略过滤；显式 time_range 且结果未应用时响应头提示。
+# 自定义 MCP 上游可通过 Go 扩展包注册（mcphub.RegisterUpstream，见 docs/extending.md）；
+# 纯配置上游 DSL 草案见 docs/mcphub-custom-upstream-design.md（尚未启用实现）。
 # mcp_hub:
 #   enabled: true
 #   strategy: priority      # priority（默认，稳定优先）/ round-robin（跨请求轮转起始 server）
@@ -711,10 +725,11 @@ dashboard:
 | 字段 | 默认值 | 说明 |
 |------|--------|------|
 | `port` | 8338 | stop/kill/status 无配置时也用此端口 |
-| `mode` | engine | 按模式组合允许源；不可用时仅可使用已启用回退，AnySearch 无 Key 可走匿名档 |
+| `mode` | mcphub | 默认零 Key 托管 MCP 级联；按模式组合允许源，不可用时仅可使用已启用回退，AnySearch 无 Key 可走匿名档 |
 | `baidu.enabled` / `tavily.enabled` / `exa.enabled` / `anysearch.enabled` / `doubao.enabled` / `yuanbao.enabled` / `tinyfish.enabled` / `keenable.enabled` / `firecrawl.enabled` / `youcom.enabled` | true（省略） | API 源独立开关；false 保留 Key，约束所有模式；AnySearch 匿名档同受约束；Firecrawl/You.com 零 Key 档默认不参与 hybrid |
 | `dashboard.write_allowed_networks` | [] | 运行态和验密操作的独立来源白名单。默认仅 loopback，非法条目使白名单整体回退 loopback。 |
 | `mcp_resources` | true | MCP Resource 观测开关：`search://capabilities` 与 `search://health`，只读、不含密钥、不占工具槽位 |
+| `mcp_project_param` | true | MCP 工具输入 Schema 的内部 `project` 参数开关；false 从全部工具 Schema 隐藏，调用归属仍从 `X-WebSearch-Project` 请求头读取 |
 | `mcp_stateless` | false | MCP 无状态 HTTP 模式：每个 POST 独立处理、免会话握手，便于水平扩展；GET SSE 返回 405 |
 | `baidu.web_enabled` | false | 百度网页搜索引擎默认禁用（实测被 CAPTCHA 识别），出口 IP 干净时可显式开启 |
 | `network` | china | 学术检索适配区域；不是网页来源、代理开关或豆包站点过滤 |
@@ -740,6 +755,10 @@ dashboard:
 | `yuanbao.mode` | 0 | 0=公开网页 / 1=权威垂直信源 / 2=混合；0 不传（兼容极速版） |
 | `yuanbao.freshness` | "" | 默认时效 dN/mN/yN/日期；MCP 请求级 `time_range` 优先 |
 | `yuanbao.state_path` | exe 同目录 `data/yuanbao-quota.json` | 月调用计数落盘路径，重启后继续守住额度 |
+| `anysearch.num_results` | 10 | 单次结果数；上游上限 10，超出自动钳制 |
+| `anysearch.zone` | "" | 搜索区域偏好：`cn` / `intl`；省略 = 上游自动 |
+| `anysearch.language` | "" | 结果语言偏好（如 `zh` / `en`）；省略 = 上游自动 |
+| `anysearch` 匿名档 | 20 次/天（00:00 UTC 重置） | 无 Key 时按出口 IP 限流；402 表示当日额度耗尽，配置 Key 可继续 |
 | `tinyfish.enabled` | true（省略） | TinyFish 源开关；无 Key 时该源不参与（仅 Key 档） |
 | `keenable.enabled` | true（省略） | Keenable 源开关；无 Key 时 public 免 Key 档仍需显式 `true` 才参与 hybrid |
 | `keenable.live` | false | fetch 是否强制源站实抓（true 可抓未索引 URL，跳过索引副本） |
@@ -820,7 +839,7 @@ dashboard:
 | `smartsearch.enhance` | true | 本地评分增强 |
 | `smartsearch.primary_source_boost` | true | 数据/统计意图下的官方一手源加分（FirstData 式权威层级，`.gov`/`.gov.cn`、世界银行、IMF 等）；false = 关闭该分支 |
 | `smartsearch.relevance_threshold` | 0.05 | 增强后相关性阀值 |
-| `smartsearch.inline_max_chars` | 32768 | 渲染响应内联字符上限；超限整体落盘临时文件（fetchdata/ 下 search-*.md，保留 7 天，响应内留路径与失败清单）。0 = 默认值，负数 = 禁用落盘 |
+| `smartsearch.inline_max_chars` | 32768 | smartsearch 渲染响应内联字符上限；超限整体落盘临时文件（fetchdata/ 下 search-*.md，保留 7 天，响应内留路径与失败清单）。0 = 默认值，负数 = 禁用 smartsearch 落盘；其它工具的文本输出固定统一 32768 字符上限（超限落盘并返回 `result_ref` 与头尾预览） |
 | `smartsearch.off_topic_guard` | shadow | off-topic 整桶守卫模式：shadow 只记录不丢弃 / enforce 整桶丢弃并透出 / off 关闭 |
 | `smartsearch.engine_timeout_sec` | 10 | 单引擎软超时（秒）：超时引擎按 `timeout` 进失败清单，其余引擎结果照常返回；负数 = 只依赖请求 ctx 死线 |
 | `so360.enabled` | false | 360 搜索引擎（so.com，中文第二索引，零 Key、国内直连可用；2026-10-06 出口实测） |
@@ -871,7 +890,7 @@ LlamaParse 的错误按链路归因：上传请求超时/连接重置会带文�
 
 ```yaml
 port: 8338
-mode: engine
+mode: mcphub
 ```
 
-零 API Key 即可运行，使用百度网页搜索 + Bing + 学术搜索引擎。
+零 API Key 即可运行：默认走 mcphub 托管 MCP 级联（parallel → anysearch → exa → firecrawl），全部失败后按 fallback_engines 降级并最终回退 Bing，同时启用学术搜索引擎。

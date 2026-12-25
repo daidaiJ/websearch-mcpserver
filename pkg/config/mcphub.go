@@ -29,9 +29,10 @@ type MCPHubConfig struct {
 	Servers         []MCPHubServerConfig `mapstructure:"servers"`           // 省略时使用 parallel → anysearch → exa → firecrawl
 }
 
-// MCPHubServerConfig 内置托管 MCP server。仅支持已知 preset
-// （parallel / anysearch / exa / firecrawl）；请求参数与响应解析随 preset 固定，
-// 新增上游必须在 mcphub 包内补 preset 与解析器，不能靠配置拼接。
+// MCPHubServerConfig 托管 MCP server 配置。name 引用内置 preset
+// （parallel / anysearch / exa / firecrawl）或通过 mcphub.RegisterUpstream
+// 注册的自定义上游（见 docs/extending.md）；请求参数与响应解析随上游描述
+// 固定，不能靠配置拼接。
 type MCPHubServerConfig struct {
 	Name    string   `mapstructure:"name"`
 	Enabled *bool    `mapstructure:"enabled"`

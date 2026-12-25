@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -35,6 +36,33 @@ func WithSearchEngine(conf config.Config) ServerOption {
 // WithSearchEngineQuota initializes search with the runtime's shared quota budget.
 func WithSearchEngineQuota(conf config.Config, service *quota.Service) ServerOption {
 	return func() error { return applySearchEngine(conf, service) }
+}
+
+// CustomSearchProviderFactory 构造自定义主搜索引擎（实现 core.SearchInf）。
+type CustomSearchProviderFactory func(conf config.Config) (search.SearchInf, error)
+
+// WithCustomSearchProvider 用外部 provider 覆盖主搜索引擎，是第三方搜索源的
+// 扩展点。建议放在 WithSearchEngine / WithSearchEngineQuota 之后：保留 Bing
+// 兜底与学术配置，只替换主搜索实例。示例见 examples/brave-provider。
+func WithCustomSearchProvider(conf config.Config, factory CustomSearchProviderFactory) ServerOption {
+	return func() error {
+		if factory == nil {
+			return errors.New(i18n.T("tool.init.custom_search_provider_failed"))
+		}
+		engine, err := factory(conf)
+		if err != nil {
+			return fmt.Errorf("%s: %w", i18n.T("tool.init.custom_search_provider_failed"), err)
+		}
+		if engine == nil {
+			return errors.New(i18n.T("tool.init.custom_search_provider_empty"))
+		}
+		searchapi = engine
+		if searchGroup != nil {
+			searchGroup.Primary = engine
+		}
+		log.InfoT("log.mcp.custom_search_provider_enabled", "name", engine.Name())
+		return nil
+	}
 }
 
 // WithSummarizer 在 LLM 配置就绪时初始化摘要器。
@@ -249,6 +277,22 @@ func applyMCPHubFetch(conf config.Config) error {
 		providerFetchers = append(providerFetchers, providerFetchAdapter{
 			name:     "keenable",
 			inner:    provider.NewKeenableSearch(pool, conf.Keenable.IsLive(), 0),
+			maxChars: conf.MCPHub.MaxFetchChars,
+		})
+	}
+	if conf.APISourceEnabled("anysearch") {
+		var pool *provider.KeyPool
+		if keys := conf.Anysearch.EffectiveSKList(); len(keys) > 0 {
+			if p, err := provider.NewKeyPool(keys); err == nil {
+				pool = p
+			}
+		}
+		providerFetchers = append(providerFetchers, providerFetchAdapter{
+			name: "anysearch",
+			inner: provider.NewAnysearchSearchWithOptions(pool, 0, nil, provider.AnysearchOptions{
+				Zone:     conf.Anysearch.Zone,
+				Language: conf.Anysearch.Language,
+			}),
 			maxChars: conf.MCPHub.MaxFetchChars,
 		})
 	}

@@ -35,7 +35,7 @@ The stdio binary uses the same config schema as the HTTP service (`config.exampl
 
 | Item | HTTP daemon | stdio CLI (`websearch-mcp-cli`) |
 |------|-------------|-------------------------------|
-| Config required? | `start` **must** load a config file | **Optional**: if no file is found, in-memory defaults apply (`mode: engine`, Bing/academic on) |
+| Config required? | `start` **must** load a config file | **Optional**: if no file is found, in-memory defaults apply (`mode: mcphub`, zero-key hosted cascade with Bing/academic on) |
 | `-c` / `WEBSEARCH_CONFIG` points to a missing file | Error and exit | Error and exit (does not silently fall back to defaults) |
 | `port` | Listen port (default 8338); admin / console depend on it | **Ignored** (no HTTP listener) |
 | `host` | Listen address (default `127.0.0.1`, loopback only) | **Ignored** (no HTTP listener) |
@@ -46,7 +46,7 @@ The stdio binary uses the same config schema as the HTTP service (`config.exampl
 **Recommended minimal config (stdio, zero keys):**
 
 ```yaml
-mode: engine
+mode: mcphub
 # port may be omitted; it has no effect for stdio
 ```
 
@@ -56,6 +56,10 @@ Write an example file:
 
 ```bash
 ./websearch-mcp-cli init
+./websearch-mcp-cli init --preset cn-free     # zero-key default (mcphub)
+./websearch-mcp-cli init --preset local       # local-only engine
+./websearch-mcp-cli init --preset academic    # mcphub + international academic sources
+./websearch-mcp-cli init --preset apipool     # with API keys
 ./websearch-mcp-cli -c ~/.config/websearch/config.yaml init
 ```
 
@@ -100,11 +104,13 @@ mcp_stateless: false        # Stateless MCP HTTP mode (default false = stateful)
                             # request-response, so stateless mode loses nothing
 mcp_resources: true         # MCP Resource observability (default true): search://capabilities and
                             # search://health — read-only, secret-free, no tool slot; false to disable
+mcp_project_param: true     # Whether MCP tool input schemas expose the internal project parameter (default true);
+                            # false hides it from all tool schemas while attribution still reads X-WebSearch-Project
 log_level: info             # debug / info / warn / error
 language: auto              # auto / zh / en; auto follows the system language (Windows user
                             # default locale, POSIX LC_ALL/LC_MESSAGES/LANG on Unix) and falls back
                             # to en when neither Chinese nor English matches; env WEBCRAWLER_LANGUAGE
-mode: engine                # baidu / apipool / tavily / exa / anysearch / doubao / yuanbao / firecrawl / youcom / hybrid / engine / mcphub
+mode: mcphub                # zero-key default; baidu / apipool / tavily / exa / anysearch / doubao / yuanbao / firecrawl / youcom / hybrid / engine / mcphub
 network: china              # Academic adapter region; not web-source selection or Doubao site scope
 
 # Global rate limit (applies to all search engines)
@@ -168,10 +174,13 @@ anysearch:
   enabled: true             # API source switch; false keeps api_key/sk_list and disables the anonymous tier
   api_key: ""               # Env: ANYSEARCH_API_KEY (falls back to single-element sk_list when empty)
   sk_list: []               # Multi-key rotation list (priority over api_key; duplicate keys are deduplicated)
-  num_results: 10           # Results per search (default 10)
+  num_results: 10           # Results per search (default 10, upstream cap 10)
+  zone: ""                  # Search zone preference: cn / intl (omitted = upstream automatic)
+  language: ""              # Result language preference (BCP 47, e.g. zh / en; omitted = upstream automatic)
   # With no keys configured the anonymous tier is used automatically (no auth header, IP-rate-limited upstream,
-  # conservative local clamp 1/s·20/min); failures hand over to the next source in the orchestration layer
-  # (verified reachable from a CN egress on 2026-10-06)
+  # 20 calls/day resetting at 00:00 UTC; conservative local clamp 1/s·20/min); failures hand over to the next
+  # source in the orchestration layer.
+  # The /v1/extract endpoint joins the cleanfetch remote-fetch chain when mcp_hub.fetch_mode is not off
 
 # Doubao Search Global / Custom (mode=doubao/hybrid; add to apipool.engines explicitly)
 # Activate: https://console.volcengine.com/search-infinity/web-search
@@ -469,10 +478,11 @@ pdf_parser:
 #   enhance: true         # Local scoring enhancement (RRF fusion + lexical alignment + domain quality + boosts + threshold), default true
 #   primary_source_boost: true # Official primary-source boost for data/statistics intents (FirstData-style authority tiers), default true
 #   relevance_threshold: 0.05  # Relevance threshold after enhancement; below this is filtered (Top-1 protected), default 0.05
-#   inline_max_chars: 32768    # Inline char limit for the rendered response; over the limit the whole result is dumped to a
+#   inline_max_chars: 32768    # smartsearch rendered-response inline char limit; over the limit the whole result is dumped to a
 #                              # temp file (search-*.md under cleanfetch.file_output_dir, kept 7 days). The response keeps
 #                              # the provenance header / stats / file path / read hint / failure list. 0 = default 32768,
-#                              # negative = disable dumping (always inline)
+#                              # negative = disable smartsearch dumping (always inline); other tools share a fixed 32768-char
+#                              # ceiling (oversized text is dumped with a result_ref and head/tail preview)
 #   off_topic_guard: shadow    # Off-topic bucket guard: shadow (default, suspected decoy buckets are only logged to the
 #                              # failure list, results kept) / enforce (whole bucket dropped and reported) / off
 #   engine_timeout_sec: 10     # Per-engine soft timeout (seconds): a timed-out engine is reported as timeout in the
@@ -526,13 +536,18 @@ pdf_parser:
 
 # Keyless MCP Hub cascade (optional; search engine when mode=mcphub)
 # When fetch_mode is not off, the cleanfetch remote-fetch chain tries the MCP servers first
-# (they render JS), then provider fetch APIs (tinyfish/keenable, plain HTTP fetching)
+# (they render JS), then provider fetch APIs (tinyfish/keenable/anysearch extract, plain HTTP fetching)
 # (requires cleanfetch.enabled=true; in mode=mcphub it reuses the search hub)
 # Note: the hosted MCP exa/anysearch and the same-named apipool providers point at different
 # entrances of the same upstream (the former usually the anonymous per-egress-IP tier, the
 # latter your configured key); allowances are separate but share the egress IP.
 # Outbound calls forward the inbound MCP request's User-Agent (the agent host's real UA);
 # stdio, background work, or an invalid UA falls back to the built-in desktop UA.
+# Time filtering: only firecrawl's firecrawl_search accepts tbs (custom date range from smartsearch.time_range);
+# parallel / anysearch / exa MCP tools have no time field and ignore the filter; an explicit time_range whose
+# result backend did not apply it gets a response-header notice.
+# Custom MCP upstreams can be registered by Go extension packages (mcphub.RegisterUpstream; see docs/extending.en.md);
+# the config-only upstream DSL draft lives in docs/mcphub-custom-upstream-design.md (not implemented yet).
 # mcp_hub:
 #   enabled: true
 #   strategy: priority      # priority (default, stability first) / round-robin
@@ -721,10 +736,11 @@ dashboard:
 | Field | Default | Notes |
 |-------|---------|-------|
 | `port` | 8338 | stop/kill/status also use this port when no config |
-| `mode` | engine | Selects permitted sources; only enabled fallbacks can be used, while keyless AnySearch can use its anonymous tier |
+| `mode` | mcphub | Zero-key hosted MCP cascade by default; selects permitted sources, only enabled fallbacks can be used, while keyless AnySearch can use its anonymous tier |
 | `baidu.enabled` / `tavily.enabled` / `exa.enabled` / `anysearch.enabled` / `doubao.enabled` / `yuanbao.enabled` / `tinyfish.enabled` / `keenable.enabled` / `firecrawl.enabled` / `youcom.enabled` | true (omitted) | Independent API source switches; false keeps keys and applies to every mode, including anonymous AnySearch; Firecrawl/You.com keyless tiers do not auto-join hybrid |
 | `dashboard.write_allowed_networks` | [] | Independent source allowlist for runtime and authenticated operations. Loopback-only by default. An invalid entry makes the entire list fall back to loopback. |
 | `mcp_resources` | true | MCP Resource observability toggle: `search://capabilities` and `search://health`, read-only, secret-free, no tool slot |
+| `mcp_project_param` | true | Internal `project` parameter in MCP tool input schemas; false hides it from all tool schemas while attribution still reads the `X-WebSearch-Project` header |
 | `mcp_stateless` | false | Stateless MCP HTTP mode: each POST handled independently, no session handshake, easier horizontal scaling; GET SSE returns 405 |
 | `baidu.web_enabled` | false | Baidu web search engine disabled by default (CAPTCHA-blocked in testing); may be enabled explicitly with clean egress IPs |
 | `network` | china | Academic adapter region, not web-source selection, proxy control or Doubao site filtering |
@@ -750,6 +766,10 @@ dashboard:
 | `yuanbao.mode` | 0 | 0=public web / 1=authoritative vertical sources / 2=mixed; 0 is omitted (lite-compatible) |
 | `yuanbao.freshness` | "" | Default dN/mN/yN/date; MCP request-level `time_range` wins |
 | `yuanbao.state_path` | `data/yuanbao-quota.json` beside the executable | Counter file; the cap survives restarts |
+| `anysearch.num_results` | 10 | Results per search; upstream cap 10, larger values are clamped |
+| `anysearch.zone` | "" | Search zone preference: `cn` / `intl`; omitted = upstream automatic |
+| `anysearch.language` | "" | Result language preference (e.g. `zh` / `en`); omitted = upstream automatic |
+| `anysearch` anonymous tier | 20 calls/day (resets 00:00 UTC) | Per-egress-IP limit when keyless; HTTP 402 means the daily quota is exhausted and a key restores access |
 | `tinyfish.enabled` | true (omitted) | TinyFish source switch; keyless TinyFish never participates (keyed tier only) |
 | `keenable.enabled` | true (omitted) | Keenable source switch; keyless use of the public tier still needs an explicit `true` to join hybrid |
 | `keenable.live` | false | Force a live crawl on fetch (true can fetch unindexed URLs instead of the index copy) |
@@ -830,7 +850,7 @@ Each JSONL line carries `total_ms` and `trace`; when the call declares a budget 
 | `smartsearch.enhance` | true | Local scoring enhancement |
 | `smartsearch.primary_source_boost` | true | Official primary-source boost for data/statistics intents (FirstData-style authority tiers: `.gov`/`.gov.cn`, World Bank, IMF, etc.); false disables this branch |
 | `smartsearch.relevance_threshold` | 0.05 | Relevance threshold after enhancement |
-| `smartsearch.inline_max_chars` | 32768 | Inline char limit for the rendered response; over the limit the whole result is dumped to a temp file (search-*.md under fetchdata/, kept 7 days; the response keeps path and failure list). 0 = default, negative = disable dumping |
+| `smartsearch.inline_max_chars` | 32768 | smartsearch rendered-response inline char limit; over the limit the whole result is dumped to a temp file (search-*.md under fetchdata/, kept 7 days; the response keeps path and failure list). 0 = default, negative = disable smartsearch dumping; other tools share a fixed 32768-char ceiling (dump + `result_ref` with head/tail preview) |
 | `smartsearch.off_topic_guard` | shadow | Off-topic bucket guard mode: shadow logs without dropping / enforce drops the whole bucket and reports / off disables |
 | `smartsearch.engine_timeout_sec` | 10 | Per-engine soft timeout (seconds): a timed-out engine is reported as `timeout` in the failure list while other engines still return results; negative = rely on the request ctx deadline only |
 | `so360.enabled` | false | 360 search engine (so.com, second Chinese index, keyless, direct-connect reachable from CN; verified 2026-10-06) |
@@ -881,7 +901,7 @@ Multi-provider routing uses “configured priority + capability/quota filtering 
 
 ```yaml
 port: 8338
-mode: engine
+mode: mcphub
 ```
 
-Runs with zero API keys using Baidu web search + Bing + academic search engines.
+Runs with zero API keys: the default mcphub mode cascades through hosted MCP servers (parallel → anysearch → exa → firecrawl), degrades through fallback_engines and finally Bing, with academic search engines enabled.

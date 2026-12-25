@@ -251,9 +251,9 @@ func BuildAnysearchMode(conf config.Config, pool *provider.KeyPool, fallback *ad
 		// 零 Key 匿名档（P0-2 来源扩充）：上游支持免鉴权匿名 IP 限流档，
 		// 本项目出口实测可用（2026-10-06）；匿名档受 provider 内保守限流钳制
 		log.InfoT("log.search.mode.mode_anysearch_no_key_configured_using")
-		return provider.NewAnysearchSearch(nil, conf.Anysearch.NumResults, conf.BlackListHost)
+		return newAnysearchSearch(conf, nil)
 	}
-	return provider.NewAnysearchSearch(pool, conf.Anysearch.NumResults, conf.BlackListHost)
+	return newAnysearchSearch(conf, pool)
 }
 
 // BuildDoubaoMode 豆包联网搜索单引擎模式。
@@ -348,10 +348,10 @@ func BuildApipoolMode(conf config.Config, pools ProviderPools, baiduWeb *adapter
 		switch name {
 		case "anysearch":
 			if anysearchPool != nil {
-				providers = append(providers, apipool.NewApipoolProvider("anysearch", provider.NewAnysearchSearch(anysearchPool, conf.Anysearch.NumResults, conf.BlackListHost), anysearchPool))
+				providers = append(providers, apipool.NewApipoolProvider("anysearch", newAnysearchSearch(conf, anysearchPool), anysearchPool))
 			} else {
 				// 零 Key 匿名档（P0-2）：无 SK 轮转，失败直接切换下一供应商
-				providers = append(providers, apipool.NewApipoolProvider("anysearch", provider.NewAnysearchSearch(nil, conf.Anysearch.NumResults, conf.BlackListHost), nil))
+				providers = append(providers, apipool.NewApipoolProvider("anysearch", newAnysearchSearch(conf, nil), nil))
 			}
 		case "baidu":
 			if baiduPool != nil {
@@ -450,7 +450,7 @@ func BuildHybridMode(conf config.Config, pools ProviderPools, ads EngineAdapters
 	var engines []core.SearchInf
 	if conf.APISourceEnabled("anysearch") {
 		// A nil pool uses the anonymous tier, governed by the same source switch.
-		engines = append(engines, provider.NewAnysearchSearch(anysearchPool, conf.Anysearch.NumResults, conf.BlackListHost))
+		engines = append(engines, newAnysearchSearch(conf, anysearchPool))
 	}
 	if conf.APISourceEnabled("baidu") && baiduPool != nil {
 		engines = append(engines, newBaiduSearchFromConf(baiduPool, conf))
@@ -874,4 +874,11 @@ func applySmartSearchFilters(hs *hybrid.HybridSearchImpl, conf config.Config) {
 		}
 	}
 	hs.SetFilters(engineMap)
+}
+
+func newAnysearchSearch(conf config.Config, pool *provider.KeyPool) *provider.AnysearchSearchImpl {
+	return provider.NewAnysearchSearchWithOptions(pool, conf.Anysearch.NumResults, conf.BlackListHost, provider.AnysearchOptions{
+		Zone:     conf.Anysearch.Zone,
+		Language: conf.Anysearch.Language,
+	})
 }

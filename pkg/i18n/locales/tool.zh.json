@@ -14,8 +14,12 @@
   "tool.dump.snippet_line": "   摘录: {{.Snippet}}",
   "tool.dump.file_path": "**文件路径**: `{{.Path}}`",
   "tool.dump.create_exhausted": "落盘文件创建重试耗尽",
+  "tool.response.overflow_notice": "工具输出共 {{.Chars}} 字符，超过统一内联上限（{{.Limit}} 字符），已整体保存到文件；为保留上下文，下面仅保留开头与结尾预览，完整内容见下方引用与文件路径。",
+  "tool.response.omitted_marker": "\n\n…（中间内容已省略以控制响应体积；完整内容见上方 result_ref 与文件路径）…\n\n",
   "tool.init.search_not_initialized": "搜索引擎未初始化，请检查配置",
   "tool.init.search_engine_failed": "搜索引擎初始化失败",
+  "tool.init.custom_search_provider_failed": "自定义搜索 provider 初始化失败",
+  "tool.init.custom_search_provider_empty": "自定义搜索 provider 未返回实例",
   "tool.init.cache_namespace_failed": "缓存命名空间初始化失败",
   "tool.init.cache_failed": "缓存初始化失败",
   "tool.academic.disabled": "学术搜索引擎未启用，请检查配置 bing.academic 是否为 true",
@@ -146,5 +150,6 @@
   "tool.pdf.output_dir_local_only": "output_dir 仅用于已配置 MinerU Token 的本地 PDF 精准归档",
   "tool.limits.server_busy": "服务端并发已达上限，本次调用未执行；请稍后重试",
   "tool.limits.fetch_shed": "抓取并发已达上限，本次抓取未执行；请稍后重试",
-  "tool.cleanfetch.final_url": "> 最终地址：{{.URL}}"
+  "tool.cleanfetch.final_url": "> 最终地址：{{.URL}}",
+  "tool.search.time_range_not_applied": "> **注意**：当前搜索模式 {{.Mode}} 未应用时间过滤（请求范围为最近 {{.Months}} 个月），结果可能超出该时间范围。\n\n"
 }

@@ -364,3 +364,169 @@ func TestAnysearch_IsBlockedHost(t *testing.T) {
 		t.Error("empty blacklist should not block")
 	}
 }
+
+func TestAnysearch_SearchRaw_PublishedAtAndOptions(t *testing.T) {
+	reqCh := make(chan anysearchSearchReq, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req anysearchSearchReq
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		reqCh <- req
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":0,"request_id":"rid","data":{"results":[{"title":" Dated ","url":"https://example.com/a","content":" body ","published_at":" 2026-12-16 "}]}}`))
+	}))
+	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close() })
+
+	engine := NewAnysearchSearchWithOptions(nil, 50, nil, AnysearchOptions{Zone: " CN ", Language: " zh "})
+	engine.endpoint = srv.URL
+	results, err := engine.SearchRaw("q")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	req := <-reqCh
+	if req.Zone != "cn" || req.Language != "zh" {
+		t.Errorf("expected normalized zone/language, got %q/%q", req.Zone, req.Language)
+	}
+	if req.MaxResults != 10 {
+		t.Errorf("expected max_results clamped to 10, got %d", req.MaxResults)
+	}
+	if len(results) != 1 {
+		t.Fatalf("expected 1 result, got %d", len(results))
+	}
+	r := results[0]
+	if r.Title != "Dated" || r.Content != "body" {
+		t.Errorf("expected trimmed fields, got %+v", r)
+	}
+	if r.PublishDate != "2026-12-16" || r.DateSource != "structured" {
+		t.Errorf("expected structured publish date, got %+v", r)
+	}
+}
+
+func TestAnysearch_SearchRaw_ErrorCodeRetained(t *testing.T) {
+	engine, _ := newAnysearchTestServer(t, http.StatusOK, `{"code":-1,"message":"secret","error_code":"daily_free_quota_exhausted","request_id":"rid-ec"}`)
+	_, err := engine.SearchRaw("q")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "daily_free_quota_exhausted") || !strings.Contains(msg, "rid-ec") {
+		t.Fatalf("error should keep error_code and request_id: %v", err)
+	}
+	if strings.Contains(msg, "secret") {
+		t.Fatalf("error leaked upstream message: %v", err)
+	}
+}
+
+func newAnysearchExtractServer(t *testing.T, status int, body string) (*httptest.Server, chan anysearchExtractReq, chan string) {
+	t.Helper()
+	reqCh := make(chan anysearchExtractReq, 4)
+	authCh := make(chan string, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/extract" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+		authCh <- r.Header.Get("Authorization")
+		var req anysearchExtractReq
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		reqCh <- req
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close() })
+	return srv, reqCh, authCh
+}
+
+func TestAnysearch_Fetch_HappyPath(t *testing.T) {
+	srv, reqCh, authCh := newAnysearchExtractServer(t, http.StatusOK, `{"code":0,"request_id":"rid","data":{"url":"https://example.com/","title":"Example","content":"正文内容很长"}}`)
+	pool, _ := NewKeyPool([]string{"sk-extract"})
+	engine := NewAnysearchSearch(pool, 0, nil)
+	engine.extractEndpoint = srv.URL + "/v1/extract"
+	text, err := engine.Fetch(t.Context(), "https://example.com/", 4)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := <-reqCh; got.URL != "https://example.com/" {
+		t.Errorf("expected target url, got %q", got.URL)
+	}
+	if got := <-authCh; got != "Bearer sk-extract" {
+		t.Errorf("expected bearer auth, got %q", got)
+	}
+	if text != "# Example\n\n正文内容" {
+		t.Errorf("expected title prefix and rune truncation, got %q", text)
+	}
+}
+
+func TestAnysearch_Fetch_AnonymousAndErrors(t *testing.T) {
+	srv, reqCh, authCh := newAnysearchExtractServer(t, http.StatusOK, `{"code":0,"data":{"title":"T","content":"body"}}`)
+	engine := NewAnysearchSearch(nil, 0, nil)
+	engine.extractEndpoint = srv.URL + "/v1/extract"
+	text, err := engine.Fetch(t.Context(), "https://example.com/", 0)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := <-authCh; got != "" {
+		t.Errorf("anonymous tier must not send Authorization, got %q", got)
+	}
+	if text != "# T\n\nbody" {
+		t.Errorf("unexpected text %q", text)
+	}
+	<-reqCh
+
+	quotaSrv, _, _ := newAnysearchExtractServer(t, http.StatusPaymentRequired, `{"code":-1,"message":"quota","data":{"api_key":"secret"}}`)
+	pool, _ := NewKeyPool([]string{"sk-quota"})
+	keyed := NewAnysearchSearch(pool, 0, nil)
+	keyed.extractEndpoint = quotaSrv.URL + "/v1/extract"
+	_, err = keyed.Fetch(t.Context(), "https://example.com/", 0)
+	var ke *KeyError
+	if !errors.As(err, &ke) || ke.Kind != KeyErrorQuota {
+		t.Fatalf("expected quota KeyError, got %v", err)
+	}
+
+	anon := NewAnysearchSearch(nil, 0, nil)
+	anon.extractEndpoint = quotaSrv.URL + "/v1/extract"
+	_, err = anon.Fetch(t.Context(), "https://example.com/", 0)
+	if err == nil || !strings.Contains(err.Error(), "402") || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("expected sanitized anonymous 402 error, got %v", err)
+	}
+}
+
+func TestAnysearch_Fetch_EnvelopeErrorAndEmptyBody(t *testing.T) {
+	srv, _, _ := newAnysearchExtractServer(t, http.StatusOK, `{"code":-1,"message":"secret","error_code":"extract_failed","request_id":"rid-x"}`)
+	pool, _ := NewKeyPool([]string{"sk-1"})
+	engine := NewAnysearchSearch(pool, 0, nil)
+	engine.extractEndpoint = srv.URL + "/v1/extract"
+	_, err := engine.Fetch(t.Context(), "https://example.com/", 0)
+	var ke *KeyError
+	if !errors.As(err, &ke) || ke.Kind != KeyErrorContent {
+		t.Fatalf("expected content KeyError, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "extract_failed") || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("expected sanitized error_code, got %v", err)
+	}
+
+	emptySrv, _, _ := newAnysearchExtractServer(t, http.StatusOK, `{"code":0,"data":{"content":"  "}}`)
+	engine = NewAnysearchSearch(nil, 0, nil)
+	engine.extractEndpoint = emptySrv.URL + "/v1/extract"
+	if _, err := engine.Fetch(t.Context(), "https://example.com/", 0); err == nil || !strings.Contains(err.Error(), "空正文") {
+		t.Fatalf("expected empty body error, got %v", err)
+	}
+}
+
+func TestAnysearch_HTTPStatusRetainsErrorCode(t *testing.T) {
+	srv, _, _ := newAnysearchExtractServer(t, http.StatusUnprocessableEntity, `{"code":-1,"message":"secret","error_code":"extract_failed","request_id":"rid-422"}`)
+	pool, _ := NewKeyPool([]string{"sk-1"})
+	engine := NewAnysearchSearch(pool, 0, nil)
+	engine.extractEndpoint = srv.URL + "/v1/extract"
+	_, err := engine.Fetch(t.Context(), "https://example.com/", 0)
+	var ke *KeyError
+	if !errors.As(err, &ke) || ke.Kind != KeyErrorContent {
+		t.Fatalf("expected content KeyError, got %v", err)
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "422") || !strings.Contains(msg, "extract_failed") || !strings.Contains(msg, "rid-422") {
+		t.Fatalf("expected status/error_code/request_id in error: %v", err)
+	}
+	if strings.Contains(msg, "secret") {
+		t.Fatalf("error leaked upstream message: %v", err)
+	}
+}

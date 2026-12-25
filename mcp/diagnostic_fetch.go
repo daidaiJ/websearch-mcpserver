@@ -58,6 +58,9 @@ func DiagnosticFetchServices(conf config.Config) []string {
 		if conf.APISourceEnabled("keenable") {
 			services = append(services, "keenable")
 		}
+		if conf.APISourceEnabled("anysearch") {
+			services = append(services, "anysearch")
+		}
 	}
 	if conf.Jina.APIKey != "" {
 		services = append(services, "jina")
@@ -148,10 +151,15 @@ func diagnoseWithPublicClient(ctx context.Context, conf config.Config, rawURL st
 						return text, err
 					}))
 				}
-			case "tinyfish", "keenable":
-				keys := conf.TinyFish.EffectiveSKList()
-				if name == "keenable" {
+			case "tinyfish", "keenable", "anysearch":
+				var keys []string
+				switch name {
+				case "tinyfish":
+					keys = conf.TinyFish.EffectiveSKList()
+				case "keenable":
 					keys = conf.Keenable.EffectiveSKList()
+				case "anysearch":
+					keys = conf.Anysearch.EffectiveSKList()
 				}
 				var pool *provider.KeyPool
 				if len(keys) > 0 {
@@ -163,10 +171,17 @@ func diagnoseWithPublicClient(ctx context.Context, conf config.Config, rawURL st
 				}
 				remote = append(remote, diagnosticFetcher(func(ctx context.Context, rawURL string) (string, error) {
 					note(name, true)
-					if name == "tinyfish" {
+					switch name {
+					case "tinyfish":
 						return provider.NewTinyFishSearch(pool).Fetch(ctx, rawURL, 16000)
+					case "keenable":
+						return provider.NewKeenableSearch(pool, conf.Keenable.IsLive(), 0).Fetch(ctx, rawURL, 16000)
+					default:
+						return provider.NewAnysearchSearchWithOptions(pool, 0, nil, provider.AnysearchOptions{
+							Zone:     conf.Anysearch.Zone,
+							Language: conf.Anysearch.Language,
+						}).Fetch(ctx, rawURL, 16000)
 					}
-					return provider.NewKeenableSearch(pool, conf.Keenable.IsLive(), 0).Fetch(ctx, rawURL, 16000)
 				}))
 			}
 		}

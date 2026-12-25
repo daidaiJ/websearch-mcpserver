@@ -4,11 +4,11 @@ import "testing"
 
 func TestMCPHubDefaults(t *testing.T) {
 	conf := Default()
-	if conf.GetMode() != ModeEngine {
+	if conf.GetMode() != ModeMCPHub {
 		t.Fatalf("default mode = %q", conf.GetMode())
 	}
 	if conf.NeedsAPIKey() {
-		t.Fatal("engine mode must not require an API key")
+		t.Fatal("mcphub mode must not require an API key")
 	}
 	if got := conf.MCPHub.GetStrategy(); got != "priority" {
 		t.Fatalf("strategy = %q", got)

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -39,6 +40,7 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, i18n.T("cli.usage.flags"))
 	fmt.Fprintln(os.Stderr, i18n.T("cli.usage.flag_config"))
+	fmt.Fprintln(os.Stderr, i18n.T("cli.usage.flag_preset"))
 	fmt.Fprintln(os.Stderr, i18n.T("cli.usage.flag_json"))
 	fmt.Fprintln(os.Stderr, i18n.T("cli.usage.flag_timeout"))
 	fmt.Fprintln(os.Stderr, i18n.T("cli.usage.flag_offline"))
@@ -113,6 +115,10 @@ func explicitConfigPath(flagPath string) string {
 }
 
 func runInit(configPath string) error {
+	return runInitWithPreset(configPath, "")
+}
+
+func runInitWithPreset(configPath, preset string) error {
 	path := configPath
 	if path == "" {
 		path = "config.yaml"
@@ -122,12 +128,15 @@ func runInit(configPath string) error {
 			return fmt.Errorf("%s: %w", i18n.T("cli.error.create_dir"), err)
 		}
 	}
-	created, err := config.EnsureExampleFile(path)
+	created, err := config.EnsurePresetFile(path, preset)
 	if err != nil {
 		return fmt.Errorf("%s: %w", i18n.T("cli.error.write_config"), err)
 	}
 	if created {
 		fmt.Fprintln(os.Stderr, i18n.T("cli.init.written", "Path", path))
+		if normalized := strings.TrimSpace(preset); normalized != "" {
+			fmt.Fprintln(os.Stderr, i18n.T("cli.init.preset", "Preset", normalized))
+		}
 	} else {
 		fmt.Fprintln(os.Stderr, i18n.T("cli.init.exists", "Path", path))
 	}
@@ -194,12 +203,14 @@ func main() {
 	mcpserver.SetServerVersion(version)
 	flag.Usage = printUsage
 	var configPath string
+	var preset string
 	var showHelp bool
 	var jsonOutput bool
 	var checkTimeout time.Duration
 	var offline bool
 	flag.StringVar(&configPath, "c", "", "config file path")
 	flag.StringVar(&configPath, "config", "", "config file path")
+	flag.StringVar(&preset, "preset", "", i18n.T("cli.usage.flag_preset"))
 	flag.BoolVar(&showHelp, "h", false, "show help")
 	flag.BoolVar(&showHelp, "help", false, "show help")
 	flag.BoolVar(&jsonOutput, "json", false, i18n.T("cli.usage.flag_json"))
@@ -233,8 +244,12 @@ func main() {
 		printUsage()
 		return
 	case "init":
-		if err := runInit(configPath); err != nil {
-			fmt.Fprintln(os.Stderr, i18n.T("cli.error.init", "Err", err))
+		if err := runInitWithPreset(configPath, preset); err != nil {
+			if errors.Is(err, config.ErrUnknownConfigPreset) {
+				fmt.Fprintln(os.Stderr, i18n.T("cli.error.init_preset", "Preset", preset, "Presets", strings.Join(config.ConfigPresets, ", ")))
+			} else {
+				fmt.Fprintln(os.Stderr, i18n.T("cli.error.init", "Err", err))
+			}
 			os.Exit(1)
 		}
 		return

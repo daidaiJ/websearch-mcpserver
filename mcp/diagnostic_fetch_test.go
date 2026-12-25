@@ -42,6 +42,7 @@ func TestManualFetchUsesConfiguredRemoteFirstAndFallsBackOnce(t *testing.T) {
 	conf.MCPHub.Enabled = new(false)
 	conf.MCPHub.FetchMode = config.MCPHubFetchPrefer
 	conf.Keenable.Enabled = new(false)
+	conf.Anysearch.Enabled = new(false)
 	conf.TinyFish.APIKey = "fixture"
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()

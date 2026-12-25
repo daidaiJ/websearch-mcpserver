@@ -48,6 +48,7 @@ type Config struct {
 	AuthToken          string              `mapstructure:"auth_token"`           // 业务端点 Bearer token，空 = 不鉴权；环境变量 WEBSEARCH_TOKEN
 	MCPStateless       bool                `mapstructure:"mcp_stateless"`        // MCP 无状态 HTTP 模式：每个 POST 独立处理，无需 initialize 握手与 Mcp-Session-Id 会话（对齐 MCP 2026-07-28 stateless-first 方向），便于水平扩展；代价是 GET SSE 长连与 sampling/elicitation 等服务端主动交互不可用（本项目未使用，见 mcp/server.go RegisterRouter）
 	MCPResources       *bool               `mapstructure:"mcp_resources"`        // MCP Resource 观测开关（search://capabilities 与 search://health）：只读、结构上不含密钥、不占工具槽位；省略 = 启用，显式 false 关闭
+	MCPProjectParam    *bool               `mapstructure:"mcp_project_param"`    // MCP 工具输入 Schema 是否暴露内部 project 参数：省略 = 启用（向后兼容），显式 false 隐藏；调用归属仍从 X-WebSearch-Project 请求头读取
 	UpstreamTimeoutSec int                 `mapstructure:"upstream_timeout_sec"` // API 上游超时（秒），默认 30；显式 0 = 不设超时（有挂起风险）
 	LogLevel           string              `mapstructure:"log_level"`
 	Language           string              `mapstructure:"language"` // 语言模式：auto（默认，按系统语言适配）/ zh / en；作用于日志、MCP 工具描述与 WebUI（环境变量 WEBCRAWLER_LANGUAGE）
@@ -181,7 +182,9 @@ type AnysearchConfig struct {
 	Enabled    *bool    `mapstructure:"enabled"`
 	APIKey     string   `mapstructure:"api_key"`     // AnySearch API Key（单 key 时自动作为 sk_list；https://www.anysearch.com/docs）
 	SKList     []string `mapstructure:"sk_list"`     // 多 Key 轮询列表（优先级高于 api_key）
-	NumResults int      `mapstructure:"num_results"` // 单次搜索结果数量（默认 10）
+	NumResults int      `mapstructure:"num_results"` // 单次搜索结果数量（默认 10，上游上限 10）
+	Zone       string   `mapstructure:"zone"`        // 搜索区域偏好：cn / intl（省略 = 上游自动）
+	Language   string   `mapstructure:"language"`    // 结果语言偏好（BCP 47，如 zh / en；省略 = 上游自动）
 }
 
 // EffectiveSKList 返回合并后的 Key 列表。
@@ -1697,6 +1700,16 @@ func (c Config) ResourcesEnabled() bool {
 	return true
 }
 
+// ProjectParamEnabled MCP 工具输入 Schema 是否暴露内部 project 参数。
+// 未显式配置时默认开启（兼容既有客户端）；显式 false 时从全部工具 Schema
+// 移除 project 字段，调用归属改由 X-WebSearch-Project 请求头提供。
+func (c Config) ProjectParamEnabled() bool {
+	if c.MCPProjectParam != nil {
+		return *c.MCPProjectParam
+	}
+	return true
+}
+
 // GetCacheStoragePath 返回缓存 SQLite 数据库路径。
 // 未配置时默认 exe 同目录的 cache 子目录（websearch-cache.db）。
 func (c Config) GetCacheStoragePath() string {
@@ -2109,7 +2122,7 @@ func decodeMainConfig(v *viper.Viper) (*Config, error) {
 	return &conf, nil
 }
 
-// Default 返回零配置可用的内存默认值（mode=engine，Bing/学术默认开启）。
+// Default 返回零配置可用的内存默认值（mode=mcphub，零 Key 推荐路径；Bing/学术默认开启）。
 func Default() *Config {
 	enhance := true
 	primarySourceBoost := true
@@ -2117,7 +2130,7 @@ func Default() *Config {
 		Port:               8338,
 		Host:               "127.0.0.1",
 		UpstreamTimeoutSec: 30,
-		Mode:               ModeEngine,
+		Mode:               ModeMCPHub,
 		Network:            "china",
 		Log:                LogConfig{MaxSize: 1, MaxAge: 1},
 		Baidu:              BaiduConfig{EnableAISearch: true},
@@ -2193,13 +2206,74 @@ func applyKnownEnv(conf *Config, v *viper.Viper) {
 	}
 }
 
+// ErrUnknownConfigPreset reports an unsupported init preset name.
+var ErrUnknownConfigPreset = errors.New("unknown config preset")
+
+// ConfigPresets lists the init presets accepted by ExampleConfigForPreset.
+var ConfigPresets = []string{"free", "local", "academic", "apipool"}
+
+// ExampleConfigForPreset returns the example config adjusted for a named preset.
+// The empty preset and aliases resolve to the zero-key free default.
+func ExampleConfigForPreset(preset string) ([]byte, error) {
+	name := strings.ToLower(strings.TrimSpace(preset))
+	base := append([]byte(nil), ExampleConfig...)
+	eol := "\n"
+	if bytes.Contains(base, []byte("\r\n")) {
+		eol = "\r\n"
+	}
+	replace := func(from, to string) error {
+		needle := []byte(eol + from + eol)
+		if !bytes.Contains(base, needle) {
+			return fmt.Errorf("config preset anchor not found: %s", from)
+		}
+		base = bytes.Replace(base, needle, []byte(eol+to+eol), 1)
+		return nil
+	}
+	switch name {
+	case "", "free", "cn-free":
+		return base, nil
+	case "local", "engine":
+		if err := replace("mode: mcphub", "mode: engine"); err != nil {
+			return nil, err
+		}
+		return base, nil
+	case "apipool":
+		if err := replace("mode: mcphub", "mode: apipool"); err != nil {
+			return nil, err
+		}
+		return base, nil
+	case "academic":
+		if err := replace("network: china", "network: international"); err != nil {
+			return nil, err
+		}
+		if err := replace("  disable_semantic_scholar: true", "  disable_semantic_scholar: false"); err != nil {
+			return nil, err
+		}
+		if err := replace("  disable_google_scholar: true", "  disable_google_scholar: false"); err != nil {
+			return nil, err
+		}
+		return base, nil
+	default:
+		return nil, ErrUnknownConfigPreset
+	}
+}
+
 // EnsureExampleFile 确保目标路径存在可编辑的预设配置文件。
 // 文件不存在时写入 ExampleConfig；已存在时不覆盖（幂等）。
 func EnsureExampleFile(path string) (created bool, err error) {
+	return EnsurePresetFile(path, "")
+}
+
+// EnsurePresetFile writes the selected init preset when path does not exist.
+func EnsurePresetFile(path, preset string) (created bool, err error) {
 	if _, err := os.Stat(path); err == nil {
 		return false, nil
 	}
-	if err := os.WriteFile(path, ExampleConfig, 0644); err != nil {
+	content, err := ExampleConfigForPreset(preset)
+	if err != nil {
+		return false, err
+	}
+	if err := os.WriteFile(path, content, 0644); err != nil {
 		return false, err
 	}
 	return true, nil

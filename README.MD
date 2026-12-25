@@ -54,7 +54,7 @@
 | 协议 | stdin/stdout JSON-RPC，不监听端口 | `POST /mcp` Streamable HTTP，默认 `127.0.0.1:8338` |
 | 工具 | 同一批最多 5 个工具 | 同一批最多 5 个工具 |
 | 独有 | Node shim 只做平台包解析与 `spawn`，无 postinstall、无运行时下载 | `/dashboard/`、`/metrics`、`/__admin`、`auth_token`、SSE 进度推送 |
-| 配置 | 缺省时走 `mode: engine` 内存默认值，建议用 `WEBSEARCH_MCP_CONFIG` 指向个性化 `config.yaml` | `start` 首次自动生成完整 `config.yaml` |
+| 配置 | 缺省时走 `mode: mcphub` 内存默认值（零 Key 推荐），建议用 `WEBSEARCH_MCP_CONFIG` 指向个性化 `config.yaml` | `start` 首次自动生成完整 `config.yaml` |
 
 > **HTTP daemon 是全特性的完全形态**；stdio 不是功能裁剪版，也不是「轻客户端拉起 daemon」——npm 里的 Node shim 只负责 `spawn`，被拉起的 Go 二进制本身就是完整 MCP server，只是不监听端口、没有管控与观测面。两种形态的配置文件通用，字段差异见 [docs/configuration.md](docs/configuration.md)。
 
@@ -128,7 +128,7 @@ autostart.vbs
 
 > 「零配置」= 首次启动自动生成与 `config.example.yaml` 相同的预设 `config.yaml`，改端口 / Key / 模式都改这一份文件。默认只监听 `127.0.0.1`；开放网卡（`host: 0.0.0.0`）时建议配置 `auth_token` 保护业务端点。
 >
-> 想用零 Key 托管 MCP 级联，把该文件的 `mode` 改为 `mcphub` 即可（`mcp_hub.enabled` 默认为开）。
+> 预设 `config.yaml` 默认已启用 `mode: mcphub`（零 Key 托管 MCP 级联，`mcp_hub.enabled` 默认为开）；只需纯本地网页引擎时把 `mode` 改为 `engine`。
 
 或通过 MCP Hooks 实现会话自动启停（Qwen Code 示例，完整说明见 [docs/installation.md](docs/installation.md)）：
 
@@ -164,7 +164,7 @@ npm i -g websearch-mcp-cli
 ```
 
 > **重要：装完只是「能跑」，最佳体验必须做个性化配置。**
-> 零配置时 stdio 二进制只跑内存默认值（`mode: engine`）：能搜，但拿不到零 Key 托管 MCP 级联、多供应商 Key 池、学术源权重、抓取回退、代理适配、语言与结果预算这些真正决定质量的部分。同一个服务，默认配置和按场景调过的配置，体验差距很大。
+> 零配置时 stdio 二进制走内存默认值（`mode: mcphub`，零 Key 托管 MCP 级联）：能搜，但多供应商 Key 池、学术源权重、抓取回退、代理适配、语言与结果预算这些决定质量的部分仍需要一份个性化配置。可用 `websearch-mcp-cli init --preset free|local|academic|apipool` 生成预设后再按需调整。
 
 **请自己读，或者让 agent 代读**（推荐后者，省时间）：人类看 [docs/HUMAN_GUIDE.md](docs/HUMAN_GUIDE.md) 的调优路线 + [docs/configuration.md](docs/configuration.md) 的完整字段；agent 看 [docs/AGENT_GUIDE.md](docs/AGENT_GUIDE.md) + `docs/configuration.md` + `config.example.yaml`。
 
@@ -187,7 +187,7 @@ npm 装到的只有 Go 二进制，**本机通常没有这个仓库的源码**�
 最后告诉我 WEBSEARCH_MCP_CONFIG 该设成哪个绝对路径，以及怎么确认它已生效。
 ```
 
-配置写好后，dsh 启动前导出 `WEBSEARCH_MCP_CONFIG=/abs/path/to/config.yaml`（插件 shim 会转成 `-c`）；通用客户端可在 `mcpServers.websearch.env` 里设同一个变量，或直接写 `args: ["-c", "/abs/path/config.yaml"]`。优先调：`mode`（零 Key `mcphub` / 有 Key `apipool` / 纯本地 `engine`）、`mcp_hub.preset` 与 `fallback_engines`、`sk_list`、系统代理、`language`、`fetch_mode`、学术引擎开关、结果条数与超时预算、`cache`。
+配置写好后，dsh 启动前导出 `WEBSEARCH_MCP_CONFIG=/abs/path/to/config.yaml`（插件 shim 会转成 `-c`）；通用客户端可在 `mcpServers.websearch.env` 里设同一个变量，或直接写 `args: ["-c", "/abs/path/config.yaml"]`。优先调：`mode`（零 Key `mcphub` / 有 Key `apipool` / 纯本地 `engine`）、`mcp_hub.servers` 与 `fallback_engines`、`sk_list`、系统代理、`language`、`fetch_mode`、学术引擎开关、结果条数与超时预算、`cache`。
 
 非 `web` profile、平台矩阵、校验和、权限声明与排障见 [docs/installation.md#npm--dsh-插件分发](docs/installation.md#npm--dsh-插件分发)；发布与打包口径见 [npm/README.md](npm/README.md)。
 
@@ -195,7 +195,7 @@ npm 装到的只有 Go 二进制，**本机通常没有这个仓库的源码**�
 
 ## 搜索模式速览
 
-`mode` 一个字段决定引擎组合：**零 Key 推荐 `mcphub`**（托管 MCP 级联，失败冷却 + 本地引擎/Bing 降级）；**有 API Key 推荐 `apipool`**（多供应商 Key 池轮转，失败自动切换，网页引擎兜底）。`engine` 适合只依赖本地网页引擎、不需要 MCP 的场景；`baidu` / `tavily` / `exa` / `anysearch` / `doubao` / `yuanbao` / `firecrawl` / `youcom` 为单供应商直连（前六者需 Key；Firecrawl 零 Key 可直连，You.com 无 Key 走免费档且默认要求代理；主引擎失败自动回退）；`hybrid` 全引擎并发；`mcphub` 支持 `rotation_engines` 把本地引擎加入轮转、按代理可用性自动启用/跳过需代理上游。需 Key 的单供应商模式无 Key 时自动降级为 `engine`，AnySearch / Firecrawl / You.com 的零 Key 档不降级。
+`mode` 一个字段决定引擎组合（零配置默认 `mcphub`）：**零 Key 推荐 `mcphub`**（托管 MCP 级联，失败冷却 + 本地引擎/Bing 降级）；**有 API Key 推荐 `apipool`**（多供应商 Key 池轮转，失败自动切换，网页引擎兜底）。`engine` 适合只依赖本地网页引擎、不需要 MCP 的场景；`baidu` / `tavily` / `exa` / `anysearch` / `doubao` / `yuanbao` / `firecrawl` / `youcom` 为单供应商直连（前六者需 Key；Firecrawl 零 Key 可直连，You.com 无 Key 走免费档且默认要求代理；主引擎失败自动回退）；`hybrid` 全引擎并发；`mcphub` 支持 `rotation_engines` 把本地引擎加入轮转、按代理可用性自动启用/跳过需代理上游。需 Key 的单供应商模式无 Key 时自动降级为 `engine`，AnySearch / Firecrawl / You.com 的零 Key 档不降级。
 
 各模式的参与引擎、获取 Key 入口、`sk_list` 多 Key 轮询与逐引擎限流口径见 [docs/search.md](docs/search.md)。
 

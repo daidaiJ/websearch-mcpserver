@@ -28,7 +28,7 @@ mcp/ ──► pkg/search（组合根）；pkg/cache  pkg/llm ──► 仅依�
 |----|------|--------------|
 | `cmd/` | 入口：配置加载、平台初始化（Windows 代理检测等） | `main` |
 | `server/` | HTTP 服务生命周期、路由、优雅关停 | `Run`、关机顺序引用 `mcp.GetWebFetch/GetCache` |
-| `mcp/` | MCP 协议层：工具注册、schema、handler、缓存与摘要编排 | `server.go registerTools`、`tool.go`（参数/装配）、`tool_search.go`、`tool_academic.go`、`tool_cleanfetch.go`、`tool_pdf.go`、`tool_result.go`（正文引用/读取）、`tool_filesearch.go`、`tool_summarize.go`、`security.go`（SSRF/HEAD 预检 + 重定向逐跳复查）、`options.go` 按需装配（webfetch 支持 fetch_top_n 惰性初始化、everything 接入时惰性探测门控） |
+| `mcp/` | MCP 协议层：工具注册、schema、handler、缓存与摘要编排 | `server.go registerTools`、`tool.go`（参数/装配）、`tool_search.go`、`tool_academic.go`、`tool_cleanfetch.go`、`tool_pdf.go`、`tool_result.go`（正文引用/读取）、`tool_filesearch.go`、`tool_summarize.go`、`security.go`（SSRF/HEAD 预检 + 重定向逐跳复查）、`options.go` 按需装配（webfetch 支持 fetch_top_n 惰性初始化、everything 接入时惰性探测门控、`WithCustomSearchProvider` 自定义 provider 注入） |
 
 ### pkg/search — 搜索编排（分 7 个子包）
 
@@ -38,7 +38,7 @@ mcp/ ──► pkg/search（组合根）；pkg/cache  pkg/llm ──► 仅依�
 | `search/core` | 类型契约叶子层：所有子包共用，**禁止** import 其它 search 子包 | `SearchInf`、`SearchResult`、`SearchTimeRanger`、`ContextSearcher`/`ContextTimeRanger`/`ContextAcademicSearcher`、`DiagnosticsSearcher`/`ContextDiagnosticsSearcher`、`AcademicSearcher`、`ScoreBucket`、`FilterByScore/SortByScore`、`NormalizeURL`、`FormatMD` 系列结果格式化 |
 | `search/engine` | 底层网页引擎（HTTP 抓取 + 反检测参数），实现 `antirobot.Engine` | `baidu/bing/ddg/google` 各自的 `Engine` + `Opts` |
 | `search/provider` | API 供应商适配器（实现 `SearchInf`）+ Key 池 | `NewTavilySearch/NewExaSearchWithResults/NewAnysearchSearch/NewDoubaoSearch/NewYuanbaoSearch/NewBaiduAISearch/NewBaiduSeach`、`KeyPool`（单供应商 SK 轮转；`Next`/`NextUsable`、`MarkInvalid`/`MarkInvalidFor`）、`KeyError`（带 `Kind` 分类：auth/rate_limit/transport/content）|
-| `search/provider/mcphub` | 托管 MCP 级联 hub（实现 `SearchInf` + `Fetch`） | `New`、presets（parallel/anysearch/exa/firecrawl）、MCP Streamable HTTP 客户端（透传入站 UA）、`priority`/`round-robin`、搜索/抓取独立冷却、结果解析 |
+| `search/provider/mcphub` | 托管 MCP 级联 hub（实现 `SearchInf` + `Fetch`） | `New`、`RegisterUpstream`/`UnregisterUpstream`/`KnownServer`（自定义上游注册）、built-in presets（parallel/anysearch/exa/firecrawl）、MCP Streamable HTTP 客户端（透传入站 UA）、`priority`/`round-robin`、搜索/抓取独立冷却、结果解析 |
 | `search/adapter` | 把「非 API 供应商」适配成 `SearchInf` | `EngineSearchAdapter`（antirobot.Engine → SearchInf）、`BingSearchAdapter`、`BaiduWithFallback`、`AcademicAdapter`（学术 → SearchInf/AcademicSearcher） |
 | `search/apipool` | 跨供应商轮转策略（与 hybrid 同级实现） | `ApipoolSearchImpl`（round-robin/priority/weighted）、`ApipoolProvider` |
 | `search/hybrid` | 多引擎并发编排策略 | `HybridSearchImpl`（并发调用、请求 ctx 下传与 per-engine 软超时、去重合并、`EngineFilter` per-engine 过滤、失败诊断） |
@@ -72,7 +72,8 @@ mcp/ ──► pkg/search（组合根）；pkg/cache  pkg/llm ──► 仅依�
 |----------|------------|
 | 新增底层网页引擎（如搜狗） | `pkg/search/engine/` 新包（实现 `antirobot.Engine`）→ `pkg/search/adapter` 加适配 → `pkg/search/mode` 注册进各模式 → `pkg/config` 加开关 |
 | 新增 API 供应商（如 Serper） | `pkg/search/provider/` 新适配器（实现 `SearchInf`，用 `KeyPool`）→ `pkg/search/mode` 注册（单引擎模式 + apipool/hybrid 可选）→ `pkg/config` + 文档 |
-| 新增托管 MCP server / 调整级联顺序 | `pkg/search/provider/mcphub/hub.go` 的 presets 与 `config.MCPHubConfig.GetServers`；抓取顺序在 `mcp/tool_cleanfetch.go` 的 `fetchPageWithFallback` |
+| 新增托管 MCP server / 调整级联顺序 | 内置 preset 在 `pkg/search/provider/mcphub/hub.go` 的 `builtinPresets` 与 `config.MCPHubConfig.GetServers`；第三方上游用 `mcphub.RegisterUpstream`（见 [extending.md](extending.md)）；抓取顺序在 `mcp/tool_cleanfetch.go` 的 `fetchPageWithFallback` |
+| 第三方 MCP 上游 / 搜索 provider 扩展（不改核心） | [extending.md](extending.md)；示例 `examples/youcom-hub`、`examples/brave-provider` |
 | 调整搜索模式组合逻辑 / 兜底顺序 | `pkg/search/mode/factory.go`；模式开关在根包 `factory.go` 的 switch |
 | 改多引擎去重/合并/per-engine 过滤 | `pkg/search/hybrid/hybrid.go` |
 | 改 apipool 轮转策略、SK 失效标记 | `pkg/search/apipool/apipool.go`（Key 池原语在 `provider/keypool.go`）；供应商 Key 池按 `mode.ProviderPools` 的命名字段传入 |

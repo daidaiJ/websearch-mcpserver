@@ -64,6 +64,13 @@ type SearchTimeRanger interface {
 	SearchRawWithTimeRange(query string, lookbackDays int) ([]SearchResult, error)
 }
 
+// TimeRangeResultReporter 可选接口：时间范围是否真正应用取决于本次命中的
+// 轮转/级联后端（例如 mcphub 仅 Firecrawl 支持 tbs 过滤）时，由编排层按结果的
+// Engine 标签给出判定；工具层据此决定是否显示“未应用时间过滤”提示。
+type TimeRangeResultReporter interface {
+	TimeRangeAppliedFor(resultEngine string, lookbackDays int) bool
+}
+
 // ContextSearcher 支持请求级 context 的搜索引擎可实现此可选接口。
 // ctx 承载客户端断连取消与请求死线；实现者应把 ctx 传到下游 HTTP 请求。
 // 编排层对未实现此接口的引擎保留旧调用方式并兜底放弃等待。

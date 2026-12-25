@@ -14,8 +14,12 @@
   "tool.dump.snippet_line": "   excerpt: {{.Snippet}}",
   "tool.dump.file_path": "**file path**: `{{.Path}}`",
   "tool.dump.create_exhausted": "gave up creating the dump file after repeated retries",
+  "tool.response.overflow_notice": "the tool output spans {{.Chars}} characters and exceeds the unified inline limit ({{.Limit}} characters), so the full text was saved to a file; to keep context, only a head and tail preview follows below — see the reference and file path below for the complete content.",
+  "tool.response.omitted_marker": "\n\n… (middle content omitted to keep the response within limits; see the result_ref and file path above for the full text) …\n\n",
   "tool.init.search_not_initialized": "the search engine is not initialized; check the configuration",
   "tool.init.search_engine_failed": "failed to initialize the search engine",
+  "tool.init.custom_search_provider_failed": "failed to initialize custom search provider",
+  "tool.init.custom_search_provider_empty": "custom search provider returned a nil instance",
   "tool.init.cache_namespace_failed": "failed to initialize the cache namespace",
   "tool.init.cache_failed": "failed to initialize the cache",
   "tool.academic.disabled": "the academic search engine is not enabled; check whether bing.academic is true",
@@ -147,5 +151,6 @@
   "tool.pdf.output_dir_local_only": "output_dir is only available for local PDF precise archival with a configured MinerU token",
   "tool.limits.server_busy": "Server concurrency limit reached; this call was not executed. Retry later.",
   "tool.limits.fetch_shed": "Fetch concurrency limit reached; this fetch was not executed. Retry later.",
-  "tool.cleanfetch.final_url": "> Final URL: {{.URL}}"
+  "tool.cleanfetch.final_url": "> Final URL: {{.URL}}",
+  "tool.search.time_range_not_applied": "> **Note**: search mode {{.Mode}} did not apply the requested time filter (last {{.Months}} months); results may fall outside that range.\n\n"
 }

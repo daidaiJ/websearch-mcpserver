@@ -164,9 +164,11 @@ smartsearch:
 
 **响应超限落盘**：渲染结果超 `smartsearch.inline_max_chars`（默认 32768，负数 = 禁用）时，完整渲染写入 `fetchdata/search-*.md`（零丢失，惰性清理 7 天旧文件），响应内按排名保留正文——排名靠前的结果优先保留完整正文，尾部条目只留标题/URL/来源/摘录并标注“正文已省略”。响应同时给出统计、文件路径和 `result_ref`，完整正文可用 `cleanfetch` 分段读取，失败清单保留在初始响应。若固定骨架本身已超上限（例如结果没有正文），回退为整单预览。实时与普通缓存命中路径共用，缓存命中生成新引用。已落盘的补抓结果通过结构化状态识别，不进入持久缓存；普通正文包含文件路径文案不影响缓存。网页键采用 `web:v3:`，旧网页缓存不复用、按原 TTL 清理；首次查询可能冷缓存，学术缓存不变。
 
+**统一工具响应预算**：smartsearch 单查询保留上述按排名内联的落盘策略；其余工具（cleanfetch 单/批量、academicsearch、pdf_parser、file_search、search_history 以及 smartsearch 批量合并结果）的文本输出共享约 32 KiB（32768 字符）统一上限。超限时完整内容写入同一类 `search-*.md` 临时文件并返回 `result_ref`，响应内仅保留开头与结尾预览（末尾失败清单/诊断不丢失），可用 `cleanfetch` 分段读取；落盘失败时回退内联返回，不丢内容。
+
 **freshness 感知缓存 TTL**：smartsearch `time_range` ≤1 月 → 24h，其余默认 6h；学术 `time_range` 分桶 day → 1h / week → 6h（默认）/ month → 24h。时效敏感查询不再命中陈旧缓存。
 
-**网页缓存隔离**：smartsearch 按 query、生效的 `time_range` 和 `fetch_top_n` 分开缓存；正文补抓仅复用相同时间范围的结果，摘要也保留对应缓存键。省略或 null 为 3 个月，显式 `0` 不发送时间筛选；各请求的时间参数互不修改，普通供应商 SearchRaw 保留构造默认。升级后不复用缺少时间范围的旧网页缓存，旧记录保留并按原策略清理。时间筛选的实际精度仍取决于上游来源：部分供应商用离散枚举，部分网页引擎及 Bing 回退无此参数；不保证上游没有隐藏默认或每条结果具有准确日期。
+**网页缓存隔离**：smartsearch 按 query、生效的 `time_range` 和 `fetch_top_n` 分开缓存；正文补抓仅复用相同时间范围的结果，摘要也保留对应缓存键。省略或 null 为 3 个月，显式 `0` 不发送时间筛选；各请求的时间参数互不修改，普通供应商 SearchRaw 保留构造默认。升级后不复用缺少时间范围的旧网页缓存，旧记录保留并按原策略清理。时间筛选的实际精度仍取决于上游来源：部分供应商用离散枚举，部分网页引擎及 Bing 回退无此参数；不保证上游没有隐藏默认或每条结果具有准确日期。调用方显式传入 `time_range`（>0）而本次结果实际命中的后端未应用时间过滤时，响应头部会明确提示“当前模式未应用时间过滤”，避免把未过滤结果误判为满足时效约束。在 `mcphub` 下当前仅 Firecrawl 的 `firecrawl_search` 支持 `tbs`：按 `time_range` 生成自定义日期区间（`cdr:1,cd_min:M/D/YYYY,cd_max:M/D/YYYY`）并真实过滤；Parallel / AnySearch / Exa 的 MCP 工具没有时间字段，会忽略过滤，因此命中它们（或降级到无时间参数的本地引擎/Bing）时仍给出未应用提示。
 
 **熔断状态落盘**：引擎冷却/限流统一注册表并落盘 `engine_health.json`（缓存库同目录，24h 记忆窗，advisory 语义），进程重启后自动采纳未过期冷却，避免反复撞死引擎。当前覆盖 DuckDuckGo / arXiv。
 
@@ -283,8 +285,8 @@ apipool:
 - **本地引擎负载轮转**：`rotation_engines` 可把 `so360` / `bing` / `baidu_web` 等本地引擎追加到主轮转池（顺序在 MCP server 之后）。例如 `[so360]` 让约 1/5 的请求走 360，降低 MCP 匿名限流概率；想提高引擎占比就减少 `servers` 数量（只留 parallel + so360 即约 50/50）。
 - **降级链**：主轮转池（MCP → `rotation_engines`）全部失败后，按 `fallback_engines` 顺序降级；默认 `[bing, so360]`（未启用的自动跳过；so360 默认关闭，默认安装通常只经 Bing 降级），显式 `[]` 表示不做本地降级。`fallback_engines` 也失败后，仍由 `smartsearch` 统一回退 Bing，与项目其它模式一致。
 - **冷却**：连接/限流错误冷却对应后端；鉴权错误先在该 server 内换下一把 Key，Key 池耗尽后才冷却并级联。站点级“不支持抓取”只跳过当前 URL，不连坐整个 server。全部冷却时直接返回错误，由上层回退 Bing，避免无谓重试。
-- **仅内置 preset**：`servers[].name` 只接受 `parallel` / `anysearch` / `exa` / `firecrawl`。请求参数与响应解析随 preset 固定；新增上游必须在 `pkg/search/provider/mcphub` 内补 preset、参数构造和解析器，不能靠配置拼接（不同 MCP 的请求/响应结构并不统一）。
-- **时间范围**：`smartsearch.time_range` 在 `mcphub` 下不发送（四家 MCP 的时间参数不统一）；需要时间过滤时用 `engine`/`apipool` 的原生引擎或直接读原页。
+- **上游来源**：`servers[].name` 接受内置 preset（`parallel` / `anysearch` / `exa` / `firecrawl`）或由 Go 扩展包通过 `mcphub.RegisterUpstream` 注册的自定义上游（示例：`examples/youcom-hub` 注册的 `youcom`，见 [extending.md](extending.md)）。请求参数与响应解析随上游描述固定，不能仅靠配置拼接任意 MCP 工具；新增内置上游需在 `pkg/search/provider/mcphub` 补 preset 与解析器。
+- **时间范围**：`smartsearch.time_range`（>0）在 `mcphub` 下仅对 Firecrawl 真实生效——`firecrawl_search` 接受 `tbs`，按 lookback 生成自定义日期区间 `cdr:1,cd_min:M/D/YYYY,cd_max:M/D/YYYY`（`0` 不限时不发送）；Parallel / AnySearch / Exa 的 MCP 工具 schema 没有时间字段，忽略过滤并按普通搜索参与级联。显式传入 `time_range` 且本次结果后端未应用过滤时，响应头会提示未应用时间过滤。需要其它源精确时间过滤时用 `engine`/`apipool` 的原生引擎或直接读原页。
 
 ```yaml
 mode: mcphub
@@ -320,7 +322,7 @@ mcp_hub:
 - **PDF 不走 MCP**：URL 以 `.pdf` 结尾时始终走本地 PDF/MinerU 链路，避免丢失分页与 OCR 能力。
 - **预检不跳过**：MCP 抓取前仍执行 `validateURLSecurity`（私网/DNS rebinding）与 `headCheck`（大小上限）。
 - **输出上限**：单个网页最多返回 `mcp_hub.max_fetch_chars` 字符，超出截断并注明原长度。
-- **远端链顺序**：`mcphub` 托管 MCP（服务端渲染，能拿到 JS 页面正文）→ 供应商 fetch API（TinyFish/Keenable，纯 HTTP 抓取）→ 本地 webfetch/Jina，任一层成功即返回。托管 MCP 排在前面是因为供应商 fetch API 对客户端渲染页面只返回应用外壳（实测 TinyFish 对纯 SPA 返回 56 字符空壳），排后面等于把渲染能力挡在门外。
+- **远端链顺序**：`mcphub` 托管 MCP（服务端渲染，能拿到 JS 页面正文）→ 供应商 fetch API（TinyFish/Keenable/AnySearch extract，纯 HTTP 抓取）→ 本地 webfetch/Jina，任一层成功即返回。托管 MCP 排在前面是因为供应商 fetch API 对客户端渲染页面只返回应用外壳（实测 TinyFish 对纯 SPA 返回 56 字符空壳），排后面等于把渲染能力挡在门外。
 - **与 apipool 供应商的重合**：托管 MCP 的 `exa` / `anysearch` 与 apipool / hybrid 的同名供应商指向同一上游服务的不同入口（前者多走匿名档、按出口 IP 限流，后者用你配置的 Key），两者额度口径独立但共用出口 IP，抓取改用托管优先后会先消耗匿名档。
 - **独立冷却**：搜索与抓取的冷却状态分开记录；抓取站点级错误不会让该 server 的搜索一起冷却。`mode=mcphub` 且 `fetch_mode` 非 off 时，cleanfetch 复用搜索 Hub，Key 池与冷却表共用。
 - **抓取需要 `cleanfetch.enabled=true`**；`fetch_mode` 仅增强 URL 抓取，不影响 `result_ref` 读取。
@@ -338,7 +340,7 @@ mcp_hub:
 | `query` | string | ❌ | 搜索关键词；与 `queries` 二选一 |
 | `queries` | string[] | ❌ | 批量查询（最多 5 条），与 `query` 二选一；每条独立检索，结果按查询分节返回，单条失败不影响其它查询 |
 | `intent` | string | ❌ | 搜索意图（仅 LLM 启用时生效，未启用时自动移除该参数节省上下文） |
-| `time_range` | int | ❌ | 搜索时间范围（月），默认 3。`1`=近 1 个月，`6`=近半年，`12`=近一年，`0`=不限。豆包 Custom 会映射为 `OneDay`/`OneWeek`/`OneMonth`/`OneYear`；元宝映射为 `dN`/`mN`/`yN`；豆包 Global 无时间过滤接口，忽略 |
+| `time_range` | int | ❌ | 搜索时间范围（月），默认 3。`1`=近 1 个月，`6`=近半年，`12`=近一年，`0`=不限。豆包 Custom 会映射为 `OneDay`/`OneWeek`/`OneMonth`/`OneYear`；元宝映射为 `dN`/`mN`/`yN`；豆包 Global 无时间过滤接口，忽略；`mcphub` 仅 Firecrawl 通过 `tbs` 应用（自定义日期区间），其余上游忽略并可能提示未应用 |
 | `depth` | string | ❌ | 检索深度预设：`fast`（不抓正文）/ `balanced`（默认，沿用 `fetch_top_n`）/ `deep`（默认抓前 3 条正文并启用 24000 字符预算）；显式 `fetch_top_n` / `max_chars` 优先。仅作用于 web 来源正文 |
 | `sources` | string[] | ❌ | 来源类型：`web`（默认）/ `academic`；可同时指定，`academic` 需 `academic.enabled=true` |
 | `max_chars` | int | ❌ | 本次调用的网页正文总字符预算，所有 web 结果共享；不传或 `0` 表示不额外裁剪。超出时按结果顺序分配：排名靠前的结果优先保留正文，每条至少保留 200 字符（预算极小时从首条开始分配），尾部截断并提示用 `cleanfetch` 读取全文。仅作用于 web 来源 |

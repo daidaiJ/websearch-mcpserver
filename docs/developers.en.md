@@ -32,7 +32,7 @@ all packages ──► pkg/config  pkg/log  pkg/client  pkg/proxy  pkg/antirobot
 |---------|----------------|----------------------|
 | `cmd/` | Entry point: config loading, platform init (Windows proxy detection etc.) | `main` |
 | `server/` | HTTP lifecycle, routing, graceful shutdown | `Run`; shutdown order references `mcp.GetWebFetch/GetCache` |
-| `mcp/` | MCP protocol layer: registration & schemas & handlers of the 4 tools, cache & summary orchestration | `server.go registerTools`, `tool.go` (params/wiring), `tool_search.go`, `tool_academic.go`, `tool_cleanfetch.go`, `tool_pdf.go`, `tool_summarize.go`, `security.go` (SSRF/HEAD pre-checks + per-hop redirect re-checks), `options.go` (webfetch lazily initializes for fetch_top_n) |
+| `mcp/` | MCP protocol layer: registration & schemas & handlers of the 4 tools, cache & summary orchestration | `server.go registerTools`, `tool.go` (params/wiring), `tool_search.go`, `tool_academic.go`, `tool_cleanfetch.go`, `tool_pdf.go`, `tool_summarize.go`, `security.go` (SSRF/HEAD pre-checks + per-hop redirect re-checks), `options.go` (webfetch lazily initializes for fetch_top_n; `WithCustomSearchProvider` injects custom providers) |
 
 ### pkg/search — search orchestration (7 subpackages)
 
@@ -42,7 +42,7 @@ all packages ──► pkg/config  pkg/log  pkg/client  pkg/proxy  pkg/antirobot
 | `search/core` | Type-contract leaf: shared by all subpackages, **must not** import other search subpackages | `SearchInf`, `SearchResult`, `SearchTimeRanger`, `ContextSearcher`/`ContextTimeRanger`/`ContextAcademicSearcher`, `DiagnosticsSearcher`/`ContextDiagnosticsSearcher`, `AcademicSearcher`, `ScoreBucket`, `FilterByScore/SortByScore`, `NormalizeURL`, `FormatMD` result formatters |
 | `search/engine` | Low-level web engines (HTTP fetching + anti-bot params), implement `antirobot.Engine` | `Engine` + `Opts` of `baidu/bing/ddg/google` |
 | `search/provider` | API provider adapters (implement `SearchInf`) + key pool | `NewTavilySearch/NewExaSearchWithResults/NewAnysearchSearch/NewDoubaoSearch/NewYuanbaoSearch/NewBaiduAISearch/NewBaiduSeach`, `KeyPool` (per-provider SK rotation; `Next`/`NextUsable`, `MarkInvalid`/`MarkInvalidFor`), `KeyError` (carries a `Kind`: auth/rate_limit/transport/content) |
-| `search/provider/mcphub` | Hosted-MCP cascade hub (implements `SearchInf` + `Fetch`) | `New`, presets (parallel/anysearch/exa/firecrawl), MCP Streamable HTTP client (inbound UA passthrough), `priority`/`round-robin`, engine backends in rotation/fallback, independent search/fetch cooldowns |
+| `search/provider/mcphub` | Hosted-MCP cascade hub (implements `SearchInf` + `Fetch`) | `New`, `RegisterUpstream`/`UnregisterUpstream`/`KnownServer` (custom upstream registration), built-in presets (parallel/anysearch/exa/firecrawl), MCP Streamable HTTP client (inbound UA passthrough), `priority`/`round-robin`, engine backends in rotation/fallback, independent search/fetch cooldowns |
 | `search/adapter` | Adapts "non-API" sources into `SearchInf` | `EngineSearchAdapter` (antirobot.Engine → SearchInf), `BingSearchAdapter`, `BaiduWithFallback`, `AcademicAdapter` |
 | `search/apipool` | Cross-provider rotation strategy (sibling of hybrid) | `ApipoolSearchImpl` (round-robin/priority/weighted), `ApipoolProvider` |
 | `search/hybrid` | Concurrent multi-engine strategy | `HybridSearchImpl` (concurrent calls, request-context propagation with per-engine soft timeout, dedup & merge, per-engine `EngineFilter`, failure diagnostics) |
@@ -75,7 +75,8 @@ all packages ──► pkg/config  pkg/log  pkg/client  pkg/proxy  pkg/antirobot
 |------|------------------|
 | Add a low-level web engine (e.g. Sogou) | New package under `pkg/search/engine/` (implement `antirobot.Engine`) → adapter in `pkg/search/adapter` → register in modes (`pkg/search/mode`) → config switch in `pkg/config` |
 | Add an API provider (e.g. Serper) | New adapter in `pkg/search/provider/` (implement `SearchInf`, use `KeyPool`) → register in `pkg/search/mode` (single-engine mode + optionally apipool/hybrid) → `pkg/config` + docs |
-| Add a hosted MCP server / adjust cascade order | presets and `config.MCPHubConfig.GetServers` in `pkg/search/provider/mcphub/hub.go`; fetch order lives in `fetchPageWithFallback` in `mcp/tool_cleanfetch.go` |
+| Add a hosted MCP server / adjust cascade order | Built-in presets live in `builtinPresets` in `pkg/search/provider/mcphub/hub.go` plus `config.MCPHubConfig.GetServers`; third-party upstreams use `mcphub.RegisterUpstream` (see [extending.en.md](extending.en.md)); fetch order lives in `fetchPageWithFallback` in `mcp/tool_cleanfetch.go` |
+| Extend with a third-party MCP upstream / search provider (no core edits) | [extending.en.md](extending.en.md); examples `examples/youcom-hub`, `examples/brave-provider` |
 | Adjust mode composition / fallback order | `pkg/search/mode/factory.go`; the mode switch lives in root `factory.go` |
 | Change multi-engine dedup/merge/per-engine filtering | `pkg/search/hybrid/hybrid.go` |
 | Change apipool rotation strategy / key invalidation | `pkg/search/apipool/apipool.go` (key-pool primitive in `provider/keypool.go`); provider pools are passed through the named fields of `mode.ProviderPools` |

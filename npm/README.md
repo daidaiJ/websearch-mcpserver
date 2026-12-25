@@ -18,7 +18,7 @@
 ## 为什么这样打
 
 - **不用 postinstall**：`dsh plugin` 转发 pnpm，pnpm 10+ 的 `allowBuilds` 门禁会拦掉 install / postinstall 下载与 chmod，装完是「装上了但二进制没落地」。esbuild / Biome 式「父包 + `os`/`cpu` 限定的平台子包」是唯一稳的走法。
-- **不用 HTTP 路径**：`cmd/cli` 无参数即 stdio，无配置文件走 `mode: engine` 内存默认值，日志写 stderr 不污染 JSON-RPC；插件形态不开端口、不需要 `auth_token`。
+- **不用 HTTP 路径**：`cmd/cli` 无参数即 stdio，无配置文件走 `mode: mcphub` 内存默认值（零 Key 托管级联），日志写 stderr 不污染 JSON-RPC；插件形态不开端口、不需要 `auth_token`。
 - **不用 `command: websearch-mcp-cli`**：dsh 的 MCP client 不保证把 profile 的 `node_modules/.bin` 放进 PATH，Windows 的 `.cmd` shim 也不一定可 spawn。`cordis.patch.yml` 用 `process.execPath` 直接启动本包内的 `.cjs` shim（照抄 `dhicoc/dsh-codex-web-search-mcp` 的已验证做法）。**已知边界**：Electron 桌面端里 `process.execPath` 可能是 Electron 可执行文件而不是 Node，此时给该行补 `env: { ELECTRON_RUN_AS_NODE: '1' }`，或退回 `.mcp.json` 写法用 `command: websearch-mcp-cli`；CLI 版 dsh 不受影响。真机验收前不要宣称桌面端已支持。
 - **不声明 `@deepseek-ai/dsh-mcp-client` 为依赖**：官方说明内置组合包名称从 dsh 安装目录本身解析，pnpm 只管理树外包；钉死一个预览版 rc 号反而容易装不上。
 - **不加 `engines.dsh`**：dsh 仍在 developer preview（`0.2.2-rc.1` 这类预发布版本不满足 `>=0.2.0`），写死范围会把插件挡在门外。兼容范围写 README，不写 manifest。

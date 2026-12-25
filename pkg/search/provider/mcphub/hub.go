@@ -28,61 +28,69 @@ import (
 	"websearch/pkg/trace"
 )
 
-// proxyMode 决定托管 server 如何使用代理。
-// 代理只是可达性优化：能直连的端点不该因为「没检测到代理」被整轮跳过。
-type proxyMode int
-
-const (
-	proxyDirect  proxyMode = iota // 直连，不使用代理
-	proxyPrefer                   // 有代理则走代理，无代理直连
-	proxyRequire                  // 必须走代理，无代理则本轮跳过
-)
-
-// preset 内置 server 的端点、工具与鉴权约定。
+// preset 托管 server 的端点、工具与鉴权约定（内置或注册的自定义上游）。
 type preset struct {
-	url        string
-	searchTool string
-	fetchTool  string
-	authHeader string
-	authPrefix string
-	proxy      proxyMode
-	searchArgs func(query string, max int) map[string]any
-	fetchArgs  func(rawURL string) map[string]any
+	url          string
+	searchTool   string
+	fetchTool    string
+	resultEngine string // SearchResult.Engine 标签，用于按后端判断时间过滤是否应用
+	authHeader   string
+	authPrefix   string
+	proxy        ProxyMode
+	searchArgs   func(query string, max int) map[string]any
+	// searchTimeArgs 非空表示该上游支持请求级时间过滤；lookbackDays=0 表示不限。
+	// 当前内置仅 Firecrawl 的 firecrawl_search 暴露 tbs 日期区间，其余三家 MCP 工具
+	// schema 没有时间字段，不能靠猜参数强行发送。
+	searchTimeArgs func(query string, max, lookbackDays int) map[string]any
+	fetchArgs      func(rawURL string) map[string]any
+	parseSearch    func(res ToolResult, max int) ([]core.SearchResult, error)
+	parseFetch     func(res ToolResult) (string, error)
 }
 
-var presets = map[string]preset{
+var builtinPresets = map[string]preset{
 	"parallel": {
-		url:        "https://search.parallel.ai/mcp",
-		searchTool: "web_search",
-		fetchTool:  "web_fetch",
-		authHeader: "Authorization",
-		authPrefix: "Bearer ",
+		url:          "https://search.parallel.ai/mcp",
+		searchTool:   "web_search",
+		fetchTool:    "web_fetch",
+		resultEngine: "parallel_mcp",
+		authHeader:   "Authorization",
+		authPrefix:   "Bearer ",
 		searchArgs: func(query string, _ int) map[string]any {
 			return map[string]any{"objective": query, "search_queries": []string{query}}
 		},
 		fetchArgs: func(rawURL string) map[string]any {
 			return map[string]any{"urls": []string{rawURL}, "full_content": true}
 		},
+		parseSearch: parseParallelSearch,
+		parseFetch:  parseParallelFetch,
 	},
 	"exa": {
-		url:        "https://mcp.exa.ai/mcp",
-		searchTool: "web_search_exa",
-		fetchTool:  "web_fetch_exa",
-		authHeader: "x-api-key",
-		proxy:      proxyPrefer,
+		url:          "https://mcp.exa.ai/mcp",
+		searchTool:   "web_search_exa",
+		fetchTool:    "web_fetch_exa",
+		resultEngine: "exa_mcp",
+		authHeader:   "x-api-key",
+		proxy:        ProxyPrefer,
 		searchArgs: func(query string, max int) map[string]any {
 			return map[string]any{"query": query, "numResults": max}
 		},
 		fetchArgs: func(rawURL string) map[string]any {
 			return map[string]any{"urls": []string{rawURL}}
 		},
+		parseSearch: func(res ToolResult, max int) ([]core.SearchResult, error) {
+			return parseExaSearch(res.Text, max)
+		},
+		parseFetch: func(res ToolResult) (string, error) {
+			return parseExaFetch(res.Text)
+		},
 	},
 	"anysearch": {
-		url:        "https://api.anysearch.com/mcp",
-		searchTool: "search",
-		fetchTool:  "extract",
-		authHeader: "Authorization",
-		authPrefix: "Bearer ",
+		url:          "https://api.anysearch.com/mcp",
+		searchTool:   "search",
+		fetchTool:    "extract",
+		resultEngine: "anysearch_mcp",
+		authHeader:   "Authorization",
+		authPrefix:   "Bearer ",
 		searchArgs: func(query string, max int) map[string]any {
 			if max <= 0 || max > 10 {
 				max = 10
@@ -92,33 +100,63 @@ var presets = map[string]preset{
 		fetchArgs: func(rawURL string) map[string]any {
 			return map[string]any{"url": rawURL}
 		},
+		parseSearch: func(res ToolResult, max int) ([]core.SearchResult, error) {
+			return parseAnysearchSearch(res.Text, max)
+		},
+		parseFetch: parseAnysearchFetch,
 	},
 	"firecrawl": {
-		url:        "https://mcp.firecrawl.dev/v2/mcp",
-		searchTool: "firecrawl_search",
-		fetchTool:  "firecrawl_scrape",
-		authHeader: "Authorization",
-		authPrefix: "Bearer ",
-		proxy:      proxyPrefer,
+		url:          "https://mcp.firecrawl.dev/v2/mcp",
+		searchTool:   "firecrawl_search",
+		fetchTool:    "firecrawl_scrape",
+		resultEngine: "firecrawl_mcp",
+		authHeader:   "Authorization",
+		authPrefix:   "Bearer ",
+		proxy:        ProxyPrefer,
 		searchArgs: func(query string, max int) map[string]any {
 			return map[string]any{"query": query, "limit": max}
+		},
+		searchTimeArgs: func(query string, max, lookbackDays int) map[string]any {
+			args := map[string]any{"query": query, "limit": max}
+			if tbs := firecrawlTBS(lookbackDays, time.Now()); tbs != "" {
+				args["tbs"] = tbs
+			}
+			return args
 		},
 		fetchArgs: func(rawURL string) map[string]any {
 			return map[string]any{"url": rawURL, "formats": []string{"markdown"}}
 		},
+		parseSearch: parseFirecrawlSearch,
+		parseFetch:  parseFirecrawlFetch,
 	},
 }
 
-// KnownServer reports whether name is an installed hosted MCP preset.
+// firecrawlTBS converts a lookback window to Firecrawl's Google-style custom
+// date range (cdr:1,cd_min:M/D/YYYY,cd_max:M/D/YYYY). qdr:* buckets only cover
+// hour/day/week/month/year, so custom ranges keep time_range months exact.
+func firecrawlTBS(lookbackDays int, now time.Time) string {
+	if lookbackDays <= 0 {
+		return ""
+	}
+	from := now.AddDate(0, 0, -lookbackDays)
+	return "cdr:1,cd_min:" + from.Format("1/2/2006") + ",cd_max:" + now.Format("1/2/2006")
+}
+
+// KnownServer reports whether name is a built-in preset or a registered upstream.
 func KnownServer(name string) bool {
-	_, ok := presets[name]
+	_, ok := lookupPreset(name)
 	return ok
 }
 
 // backend 轮转池中的搜索/抓取后端。engineBackend 只支持搜索。
 type backend interface {
 	Name() string
+	ResultEngineName() string
+	// MatchesResultEngine reports whether results tagged with resultEngine came from this backend.
+	MatchesResultEngine(resultEngine string) bool
 	Search(ctx context.Context, query string, max int) ([]core.SearchResult, error)
+	SearchWithTimeRange(ctx context.Context, query string, max, lookbackDays int) ([]core.SearchResult, error)
+	SupportsTimeRange() bool
 	Fetch(ctx context.Context, rawURL string, maxChars int) (string, error)
 	SupportsFetch() bool
 	Available() bool
@@ -132,38 +170,69 @@ type server struct {
 	authHeader string
 	authPrefix string
 	keys       *provider.KeyPool
+	// preset 是构造时冻结的端点/参数/解析描述：注销自定义上游不会影响
+	// 已创建的 Hub，并发注册也不会在请求路径上读到半更新状态。
+	preset preset
 
 	caller       toolCaller
 	timeout      time.Duration
 	fetchTimeout time.Duration
 
-	proxy         proxyMode
+	proxy         ProxyMode
 	proxyResolver proxy.ProxyResolver
 }
 
-func (s *server) Name() string        { return "mcp_hub_" + s.name }
+func (s *server) Name() string             { return "mcp_hub_" + s.name }
+func (s *server) ResultEngineName() string { return s.preset.resultEngine }
+func (s *server) MatchesResultEngine(resultEngine string) bool {
+	return resultEngine != "" && resultEngine == s.preset.resultEngine
+}
 func (s *server) SupportsFetch() bool { return s.fetchTool != "" }
+func (s *server) SupportsTimeRange() bool {
+	return s.preset.searchTimeArgs != nil
+}
 
-// Available 只在硬性要求代理（proxyRequire）且当前解析不到代理时为 false；
+// Available 只在硬性要求代理（ProxyRequire）且当前解析不到代理时为 false；
 // 代理稍后才可用时，下一次请求即可自动恢复，无需重启。
 func (s *server) Available() bool {
-	if s.proxy != proxyRequire {
+	if s.proxy != ProxyRequire {
 		return true
 	}
 	return s.proxyResolver != nil && s.proxyResolver() != ""
 }
 
 func (s *server) Search(ctx context.Context, query string, max int) ([]core.SearchResult, error) {
-	res, err := s.callWithKeys(ctx, s.searchTool, s.searchArgs(query, max), s.timeout)
+	return s.searchWithArgs(ctx, query, max, s.searchArgs(query, max))
+}
+
+func (s *server) SearchWithTimeRange(ctx context.Context, query string, max, lookbackDays int) ([]core.SearchResult, error) {
+	p := s.preset
+	args := p.searchArgs(query, max)
+	if lookbackDays > 0 && p.searchTimeArgs != nil {
+		args = p.searchTimeArgs(query, max, lookbackDays)
+	}
+	return s.searchWithArgs(ctx, query, max, args)
+}
+
+func (s *server) searchWithArgs(ctx context.Context, query string, max int, args map[string]any) ([]core.SearchResult, error) {
+	res, err := s.callWithKeys(ctx, s.searchTool, args, s.timeout)
 	if err != nil {
 		return nil, err
 	}
-	results, err := parseSearch(s.name, res, max)
+	results, err := s.preset.parseSearch(res, max)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", s.name, err)
 	}
 	if len(results) == 0 {
 		return nil, fmt.Errorf("%s: %w", s.name, emptyResultsError())
+	}
+	if max > 0 && len(results) > max {
+		results = results[:max]
+	}
+	for i := range results {
+		if results[i].Engine == "" {
+			results[i].Engine = s.preset.resultEngine
+		}
 	}
 	return results, nil
 }
@@ -173,7 +242,7 @@ func (s *server) Fetch(ctx context.Context, rawURL string, maxChars int) (string
 	if err != nil {
 		return "", err
 	}
-	text, err := parseFetch(s.name, res)
+	text, err := s.preset.parseFetch(res)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", s.name, err)
 	}
@@ -235,11 +304,11 @@ func (s *server) callWithKeys(ctx context.Context, tool string, args map[string]
 }
 
 func (s *server) searchArgs(query string, max int) map[string]any {
-	return presets[s.name].searchArgs(query, max)
+	return s.preset.searchArgs(query, max)
 }
 
 func (s *server) fetchArgs(rawURL string) map[string]any {
-	return presets[s.name].fetchArgs(rawURL)
+	return s.preset.fetchArgs(rawURL)
 }
 
 // engineBackend 把本地网页引擎接入同一轮转池，用于分摊 MCP 匿名限流。
@@ -248,9 +317,23 @@ type engineBackend struct {
 	engine core.SearchInf
 }
 
-func (e *engineBackend) Name() string        { return e.name }
+func (e *engineBackend) Name() string             { return e.name }
+func (e *engineBackend) ResultEngineName() string { return e.engine.Name() }
+func (e *engineBackend) MatchesResultEngine(resultEngine string) bool {
+	if resultEngine == "" {
+		return false
+	}
+	return resultEngine == e.name || resultEngine == e.engine.Name()
+}
 func (e *engineBackend) SupportsFetch() bool { return false }
 func (e *engineBackend) Available() bool     { return true }
+func (e *engineBackend) SupportsTimeRange() bool {
+	if _, ok := e.engine.(core.ContextTimeRanger); ok {
+		return true
+	}
+	_, ok := e.engine.(core.SearchTimeRanger)
+	return ok
+}
 
 func (e *engineBackend) Search(ctx context.Context, query string, max int) ([]core.SearchResult, error) {
 	var results []core.SearchResult
@@ -260,6 +343,24 @@ func (e *engineBackend) Search(ctx context.Context, query string, max int) ([]co
 	} else {
 		results, err = e.engine.SearchRaw(query)
 	}
+	return e.finish(results, err, max)
+}
+
+func (e *engineBackend) SearchWithTimeRange(ctx context.Context, query string, max, lookbackDays int) ([]core.SearchResult, error) {
+	if lookbackDays <= 0 || !e.SupportsTimeRange() {
+		return e.Search(ctx, query, max)
+	}
+	var results []core.SearchResult
+	var err error
+	if tr, ok := e.engine.(core.ContextTimeRanger); ok {
+		results, err = tr.SearchRawWithTimeRangeContext(ctx, query, lookbackDays)
+	} else if tr, ok := e.engine.(core.SearchTimeRanger); ok {
+		results, err = tr.SearchRawWithTimeRange(query, lookbackDays)
+	}
+	return e.finish(results, err, max)
+}
+
+func (e *engineBackend) finish(results []core.SearchResult, err error, max int) ([]core.SearchResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", e.name, err)
 	}
@@ -373,17 +474,17 @@ func newHub(cfg config.MCPHubConfig, resolver proxy.ProxyResolver, caller toolCa
 		}
 		if caller != nil {
 			s.caller = caller
-		} else if s.proxy == proxyDirect {
+		} else if s.proxy == ProxyDirect {
 			s.caller = &mcpCaller{base: directBase}
 		} else {
-			// proxyPrefer / proxyRequire 都走动态代理 transport：
-			// 解析到代理就用代理，解析不到就直连（proxyRequire 由 Available 先挡住）。
+			// ProxyPrefer / ProxyRequire 都走动态代理 transport：
+			// 解析到代理就用代理，解析不到就直连（ProxyRequire 由 Available 先挡住）。
 			s.caller = &mcpCaller{base: proxyBase}
 		}
 		s.proxyResolver = resolver
 		s.timeout = h.timeout
 		s.fetchTimeout = h.fetchTimeout
-		if s.proxy == proxyRequire && !s.Available() {
+		if s.proxy == ProxyRequire && !s.Available() {
 			log.InfoT("log.search.provider.mcphub.mcp_hub_marked_proxy_required_but", "name", s.name)
 		}
 		h.rotation = append(h.rotation, &backendState{backend: s})
@@ -429,25 +530,26 @@ func isNilSearchInf(eng core.SearchInf) bool {
 }
 
 func buildServer(sc config.MCPHubServerConfig) (*server, error) {
-	p, ok := presets[sc.Name]
+	p, ok := lookupPreset(sc.Name)
 	if !ok {
 		return nil, errors.New(i18n.T("provider.mcphub.unknown_server", "Name", sc.Name))
 	}
 	s := &server{
-		name:       sc.Name,
+		name:       strings.ToLower(strings.TrimSpace(sc.Name)),
 		url:        p.url,
 		searchTool: p.searchTool,
 		fetchTool:  p.fetchTool,
 		authHeader: p.authHeader,
 		authPrefix: p.authPrefix,
 		proxy:      p.proxy,
+		preset:     p,
 	}
 	// requires_proxy 是显式覆盖：true = 硬性要求代理（无代理则跳过），false = 强制直连。
 	if sc.RequiresProxy != nil {
 		if *sc.RequiresProxy {
-			s.proxy = proxyRequire
+			s.proxy = ProxyRequire
 		} else {
-			s.proxy = proxyDirect
+			s.proxy = ProxyDirect
 		}
 	}
 	if strings.TrimSpace(s.url) == "" {
@@ -507,16 +609,54 @@ func (h *Hub) SearchRawContext(ctx context.Context, query string) ([]core.Search
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	return h.searchRawContext(ctx, query, false, 0)
+}
+
+// SearchRawWithTimeRange 实现 core.SearchTimeRanger。
+func (h *Hub) SearchRawWithTimeRange(query string, lookbackDays int) ([]core.SearchResult, error) {
+	return h.SearchRawWithTimeRangeContext(context.Background(), query, lookbackDays)
+}
+
+// SearchRawWithTimeRangeContext 实现 core.ContextTimeRanger：把 lookbackDays
+// 透传给支持时间过滤的后端（当前托管 MCP 仅 Firecrawl 的 tbs；本地引擎按其
+// 可选接口）；其余后端忽略过滤并按普通搜索参与级联。
+func (h *Hub) SearchRawWithTimeRangeContext(ctx context.Context, query string, lookbackDays int) ([]core.SearchResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if lookbackDays <= 0 {
+		return h.SearchRawContext(ctx, query)
+	}
+	return h.searchRawContext(ctx, query, true, lookbackDays)
+}
+
+// TimeRangeAppliedFor 实现 core.TimeRangeResultReporter：按本次结果的 Engine
+// 标签判断实际命中的后端是否支持时间过滤，供工具层决定是否显示未应用提示。
+func (h *Hub) TimeRangeAppliedFor(resultEngine string, lookbackDays int) bool {
+	if lookbackDays <= 0 || resultEngine == "" {
+		return false
+	}
+	for _, states := range [][]*backendState{h.rotation, h.fallback} {
+		for _, st := range states {
+			if st.backend.MatchesResultEngine(resultEngine) {
+				return st.backend.SupportsTimeRange()
+			}
+		}
+	}
+	return false
+}
+
+func (h *Hub) searchRawContext(ctx context.Context, query string, withTimeRange bool, lookbackDays int) ([]core.SearchResult, error) {
 	start := h.startIndex(false)
 	var errs []string
-	if results, ok := h.trySearch(ctx, h.rotation, start, query, &errs); ok {
+	if results, ok := h.trySearch(ctx, h.rotation, start, query, withTimeRange, lookbackDays, &errs); ok {
 		return results, nil
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	if len(h.fallback) > 0 {
-		if results, ok := h.trySearch(ctx, h.fallback, start, query, &errs); ok {
+		if results, ok := h.trySearch(ctx, h.fallback, start, query, withTimeRange, lookbackDays, &errs); ok {
 			return results, nil
 		}
 	}
@@ -529,7 +669,7 @@ func (h *Hub) SearchRawContext(ctx context.Context, query string) ([]core.Search
 	return nil, errors.New(i18n.T("provider.mcphub.all_search_failed", "Errors", strings.Join(errs, "; ")))
 }
 
-func (h *Hub) trySearch(ctx context.Context, states []*backendState, start int, query string, errs *[]string) ([]core.SearchResult, bool) {
+func (h *Hub) trySearch(ctx context.Context, states []*backendState, start int, query string, withTimeRange bool, lookbackDays int, errs *[]string) ([]core.SearchResult, bool) {
 	candidates, err := h.candidates(states, false, start)
 	if err != nil {
 		*errs = append(*errs, err.Error())
@@ -540,7 +680,13 @@ func (h *Hub) trySearch(ctx context.Context, states []*backendState, start int, 
 			return nil, false
 		}
 		started := time.Now()
-		results, err := st.backend.Search(ctx, query, h.maxResults)
+		var results []core.SearchResult
+		var err error
+		if withTimeRange {
+			results, err = st.backend.SearchWithTimeRange(ctx, query, h.maxResults, lookbackDays)
+		} else {
+			results, err = st.backend.Search(ctx, query, h.maxResults)
+		}
 		if err == nil && len(results) > 0 {
 			st.clearCooldown(false)
 			telemetry.RecordEventContext(ctx, telemetry.Event{Kind: "provider", Provider: st.backend.Name(),
