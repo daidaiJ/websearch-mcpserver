@@ -1,0 +1,35 @@
+# 可选外部冒烟：官方 @modelcontextprotocol/inspector CLI 对 stdio 服务做
+# tools/list（含 --strict schema 可移植性检查）与 resources/read 校验。
+# 主要回归门控仍是 `go test -short ./...` 中的 mcp/contract_test.go；
+# 本工作流只在手动触发时运行，避免把 CI 绑定到 npm registry 可用性。
+# 完整说明见 docs/mcp-testing.md / docs/mcp-testing.en.md。
+name: MCP Inspector Smoke (optional)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspector-cli:
+    name: Build stdio CLI and run Inspector CLI smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Run Inspector CLI smoke
+        run: bash tools/mcp-smoke.sh

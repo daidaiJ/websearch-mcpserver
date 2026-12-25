@@ -208,6 +208,10 @@ go test -run=^$ -fuzz=FuzzValidateURLSecurity -fuzztime=30s ./mcp/
 
 CI 在 `test` job 内跑 10s 短窗口（种子语料始终随 `go test` 执行）；发现新 crasher 时 Go 会写入 `mcp/testdata/fuzz/`，该目录需随修复一起提交。
 
+### MCP 协议契约测试
+
+MCP 服务的接口回归（四种传输、工具 schema 与注解、`project` 开关、时间范围提示、响应预算与 `result_ref`、HTTP 鉴权）由 `mcp/contract_test.go` 用官方 go-sdk 客户端离线覆盖；可选 Inspector CLI 冒烟与覆盖边界见 [mcp-testing.md](mcp-testing.md)。
+
 ## 6. 改动落点速查（按调用链）
 
 - **搜索请求进来到返回**的横切逻辑（缓存、超时、参数）→ `mcp/tool_search.go`（doWebSearch 一段）。

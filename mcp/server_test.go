@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -73,10 +74,16 @@ func (m *mockAcademic) SearchAcademicRaw(query string, opts ...search.AcademicSe
 	return search.AcademicSearchResult{Results: m.results}, nil
 }
 
+var initTestLoggerOnce sync.Once
+
 func initTestLogger() {
-	log.NewLoggerTo(io.Discard, "", config.LogConfig{})
-	// 文案断言以 zh 为基准：固定语言，避免受运行测试机器的系统语言影响。
-	i18n.Configure(i18n.Zh)
+	// 延迟收尾的抓取 goroutine 可能在后续用例里继续写日志；重复替换包级
+	// logger 会与这些写入构成数据竞争，初始化一次即可。
+	initTestLoggerOnce.Do(func() {
+		log.NewLoggerTo(io.Discard, "", config.LogConfig{})
+		// 文案断言以 zh 为基准：固定语言，避免受运行测试机器的系统语言影响。
+		i18n.Configure(i18n.Zh)
+	})
 }
 
 func restoreGlobals(t *testing.T) {
