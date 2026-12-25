@@ -245,6 +245,8 @@ npm 装到的只有 Go 二进制，**本机通常没有这个仓库的源码**�
 | 📚 参考 | [docs/dashboard.md](docs/dashboard.md) | 本机控制中心：全部配置键、写操作安全模型、隐私边界 |
 | 📚 参考 | [docs/dashboard-api.md](docs/dashboard-api.md) | 外挂控制台：同源 API、权限、端点与最小示例 |
 | 📚 参考 | [docs/developers.md](docs/developers.md) | 开发者指南：包结构、接口契约、工具调用链、改动落点 |
+| 📚 参考 | [docs/extending.md](docs/extending.md) | 扩展开发：自定义 MCP 上游（`mcphub.RegisterUpstream`）与主搜索 Provider 注入 |
+| 📚 参考 | [docs/mcp-testing.md](docs/mcp-testing.md) | MCP 协议契约测试与可选 Inspector CLI 冒烟 |
 | 📚 参考 | [CHANGELOG.md](CHANGELOG.md) | 版本变更日志 |
 
 ## 相关项目

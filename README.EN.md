@@ -250,6 +250,8 @@ To enable, copy `dashboard.example.yaml` to `dashboard.yaml` next to `config.yam
 | 📚 Reference | [docs/dashboard.md](docs/dashboard.md) | Local dashboard: every config key, write-operation security model, privacy boundaries |
 | 📚 Reference | [docs/dashboard-api.en.md](docs/dashboard-api.en.md) | External console: same-origin API, permissions, endpoints, minimal example |
 | 📚 Reference | [docs/developers.md](docs/developers.md) | Developer guide: package layout, interface contracts, tool call chains, change touchpoints |
+| 📚 Reference | [docs/extending.en.md](docs/extending.en.md) | Extending: custom MCP upstreams (`mcphub.RegisterUpstream`) and primary search provider injection |
+| 📚 Reference | [docs/mcp-testing.en.md](docs/mcp-testing.en.md) | MCP protocol contract tests and optional Inspector CLI smoke |
 | 📚 Reference | [CHANGELOG.md](CHANGELOG.md) | Version changelog |
 
 ## Related Projects

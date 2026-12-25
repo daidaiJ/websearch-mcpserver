@@ -2,6 +2,41 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## v3.11.9 — 2026-12-25（零 Key 默认 mcphub、AnySearch 抽取、MCP 工具面与扩展点）
+
+> 本版把零 Key 默认路径切到 `mcphub` 托管 MCP 级联，补齐统一工具响应预算与 `project` 参数开关，接入 AnySearch 新字段与 `/v1/extract` 抓取，并开放自定义 MCP 上游与主搜索 Provider 两个扩展点。新增官方 go-sdk 契约测试套件与 Inspector 冒烟脚本；`go-webfetch` 升级到 v0.4.0 吸收 defuddle 噪声清洗规则。现有配置无需迁移；默认模式与输出上限变化见升级注意。
+
+### 新增
+
+- **AnySearch 搜索字段与 `/v1/extract`**：解析 `published_at`，透传 `zone` / `language`，`num_results` 按上游上限钳制为 10；HTTP 与 envelope 错误保留 `error_code` 与 `request_id` 并继续屏蔽上游 `message`。实现 `/v1/extract`（Key 池轮转与匿名档），接入 cleanfetch 远端抓取链与诊断试抓。新增配置 `anysearch.zone` 与 `anysearch.language`。
+- **`mcp_project_param` 开关**：省略或 `true` 保持现有工具 Schema；显式 `false` 从全部工具 Schema 隐藏内部 `project` 参数，调用归属仍读取 `X-WebSearch-Project` 请求头。
+- **MCP 扩展点**：`mcphub.RegisterUpstream` 支持编译期注册自定义托管 MCP 上游（与内置 preset 共用检索/抓取、冷却、Key 轮换、代理与时间范围链路）；`mcp.WithCustomSearchProvider` 支持注入第三方主搜索 Provider。新增 `examples/youcom-hub`、`examples/brave-provider` 与 [docs/extending.md](docs/extending.md)。
+- **CLI 初始化预设**：`websearch-mcp-cli init --preset free|cn-free|local|engine|academic|apipool` 生成对应配置，目标文件已存在时保持幂等不覆盖；未知预设输出本地化错误。
+- **MCP 契约测试与回归用例**：`mcp/contract_test.go` 用官方 go-sdk 覆盖 in-memory、Streamable HTTP（有状态/无状态）与 stdio；新增 saved-result 内容类型回归（JSON/纯文本读回为 markdown 且无 `parse_engine`，PDF 保留 `content_type=pdf` 与 `parse_engine=pdf-lib`）；新增 `tools/mcp-smoke.sh` 与手动 `mcp-smoke` 工作流，说明见 [docs/mcp-testing.md](docs/mcp-testing.md)。
+
+### 变更
+
+- **默认模式改为 `mcphub`**：内存默认值与两份 `config.example.yaml` 的 `mode` 由 `engine` 改为 `mcphub`，零 Key 起步直接走托管 MCP 级联；需要纯本地引擎时显式设 `mode: engine` 或使用 `init --preset local`。
+- **统一工具响应预算**：smartsearch 单查询保留既有按排名内联策略；其余工具（cleanfetch 单/批量、academicsearch、pdf_parser、file_search、search_history 及 smartsearch 批量合并结果）文本输出共享 32768 字符统一上限，超限时完整内容落盘 `search-*.md` 并返回 `result_ref` 与头尾预览；落盘失败回退内联。
+- **时间过滤提示与 Firecrawl `tbs`**：调用方显式传入 `time_range`（>0）而本次命中后端未应用过滤时，普通响应、缓存命中与空结果错误附本地化提示；`mcphub` 下仅 Firecrawl 的 `firecrawl_search` 按 `tbs` 生成自定义日期区间真实过滤，Parallel / AnySearch / Exa 未应用时给出提示。
+- **`mcphub` 上游描述重构**：收口时间参数、解析器与上游描述，支持内置 preset 与 `RegisterUpstream` 注册；为后续自定义上游配置化打底。
+- **`go-webfetch` 升级到 v0.4.0**：吸收 defuddle 内容清洗规则（目录、related、newsletter、author 等噪声移除），cleanfetch 输出正文会随之变化；新增 `TestCleanFetchRemovesDefuddleNoise` 回归。
+- **`pdf_parser` 工具注解对齐**：补充只读注解语义。
+- **文档与词条**：同步 README、配置/搜索/安装/看板/开发者文档、配置样例与中英文 i18n 词条。
+
+### 修复
+
+- **测试日志初始化竞态**：测试日志改为进程级只初始化一次，后台抓取 goroutine 在 `-race` 下不再与下一个测试的日志重建竞争。
+
+### 升级注意
+
+- 零配置与 `config.example.yaml` 的默认模式改为 `mcphub`；依赖本地引擎的部署需显式保留 `mode: engine`（或 `init --preset local`）。
+- 除 smartsearch 单查询外，工具文本输出超过 32768 字符时改为落盘 + `result_ref` + 头尾预览；完整正文用 `cleanfetch` 按引用分段读取。
+- `go-webfetch v0.4.0` 会移除更多页面噪声，抓取正文可能与旧版不同。
+- AnySearch `num_results` 上限为 10，超过会被钳制；新增 `anysearch.zone` / `anysearch.language` 可选配置。
+- `mcp_project_param` 默认启用以保持兼容；严格 Schema 客户端可显式设为 `false`，并通过 `X-WebSearch-Project` 请求头传递归属。
+- 扩展点为编译期 Go 注册（`mcphub.RegisterUpstream` / `mcp.WithCustomSearchProvider`），不支持运行时插件加载。
+
 ## v3.11.8 — 2026-12-14（cleanfetch 批量落盘与 PDF 标记修复）
 
 > cleanfetch 批量抓取写盘时忽略来源 URL，同一秒内同标题的结果会命中同一文件名并互相覆盖，只有最后一份还能通过 `result_ref` 校验；同时非 PDF 结果沿用了 `pdf-lib` 解析标记，读回时被误判为 PDF。本版随上游 go-webfetch v0.3.2 一并修复，并开放自定义输出写入器。

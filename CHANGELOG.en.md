@@ -2,6 +2,41 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## v3.11.9 — 2026-12-25 (zero-key mcphub default, AnySearch extract, MCP tool surface and extension points)
+
+> This release moves the zero-key default path to the `mcphub` hosted-MCP cascade, adds a unified tool response budget and a `project` parameter switch, adopts new AnySearch fields and `/v1/extract` fetching, and opens two extension points for custom MCP upstreams and primary search providers. It also adds an official go-sdk contract suite and an Inspector smoke script; `go-webfetch` moves to v0.4.0 with defuddle noise-cleaning rules. Existing configs need no migration; see Upgrade notes for the default-mode and output-budget changes.
+
+### Added
+
+- **AnySearch fields and `/v1/extract`**: parse `published_at`, pass through `zone` / `language`, clamp `num_results` to the upstream limit of 10, and keep `error_code` / `request_id` on HTTP and envelope errors while still suppressing the upstream `message`. Implement `/v1/extract` with key-pool rotation and the anonymous tier, wired into the cleanfetch remote fetch chain and diagnostic fetch. New config: `anysearch.zone` and `anysearch.language`.
+- **`mcp_project_param` switch**: omitted or `true` keeps the existing tool schemas; explicit `false` hides the internal `project` parameter from every tool schema while attribution still reads the `X-WebSearch-Project` header.
+- **MCP extension points**: `mcphub.RegisterUpstream` registers a compile-time custom hosted MCP upstream sharing search/fetch, cooldown, key rotation, proxy and time-range paths with built-in presets; `mcp.WithCustomSearchProvider` injects a third-party primary search provider. Adds `examples/youcom-hub`, `examples/brave-provider` and [docs/extending.en.md](docs/extending.en.md).
+- **CLI init presets**: `websearch-mcp-cli init --preset free|cn-free|local|engine|academic|apipool` writes the matching config and leaves an existing target untouched; unknown presets return a localized error.
+- **MCP contract tests and regression cases**: `mcp/contract_test.go` uses the official go-sdk across in-memory, Streamable HTTP (stateful/stateless) and stdio transports; saved-result content-type coverage checks markdown readback without `parse_engine` and PDF `content_type=pdf` with `parse_engine=pdf-lib`; `tools/mcp-smoke.sh` plus a manual `mcp-smoke` workflow cover Inspector CLI checks (see [docs/mcp-testing.en.md](docs/mcp-testing.en.md)).
+
+### Changed
+
+- **Default mode is now `mcphub`**: the in-memory defaults and both `config.example.yaml` files switch `mode` from `engine` to `mcphub`, so zero-key starts use the hosted-MCP cascade directly; set `mode: engine` explicitly (or `init --preset local`) for local engines only.
+- **Unified tool response budget**: smartsearch single-query keeps ranked inline rendering; every other tool (cleanfetch single/batch, academicsearch, pdf_parser, file_search, search_history and merged smartsearch batch output) shares a 32768-character text limit. Oversized output is written to `search-*.md` and returned as `result_ref` with head/tail previews; persistence failures fall back to inline text.
+- **Time-range notice and Firecrawl `tbs`**: when the caller explicitly passes `time_range` (>0) and the backend that served the result did not apply it, the normal response, cache hit and empty-result error include a localized notice; under `mcphub` only Firecrawl's `firecrawl_search` applies the range through `tbs` custom date bounds, while Parallel / AnySearch / Exa report it as unapplied.
+- **`mcphub` upstream descriptor refactor**: time arguments, parsers and upstream descriptors are consolidated for built-in presets and `RegisterUpstream`; groundwork for descriptor-driven custom upstreams.
+- **`go-webfetch` upgraded to v0.4.0**: adopts defuddle content-cleaning rules (removing table-of-contents, related, newsletter and author noise), which changes cleanfetch body output; adds the `TestCleanFetchRemovesDefuddleNoise` regression.
+- **`pdf_parser` annotations**: aligned with read-only tool annotations.
+- **Docs and i18n**: README, configuration/search/installation/dashboard/developer docs, sample configs and zh/en locale entries updated.
+
+### Fixed
+
+- **Test logger initialization race**: initialize the test logger once per process so background fetch goroutines no longer race with logger re-creation in the next test under `-race`.
+
+### Upgrade notes
+
+- Zero-config and `config.example.yaml` now default to `mcphub`; deployments relying on local engines should keep `mode: engine` explicitly (or use `init --preset local`).
+- Tool text output other than smartsearch single-query is capped at 32768 characters and switches to a saved file + `result_ref` + head/tail preview when over the limit; read the full body with `cleanfetch` via the reference.
+- `go-webfetch v0.4.0` removes more page noise, so fetched bodies may differ from earlier releases.
+- AnySearch `num_results` is capped at 10; `anysearch.zone` and `anysearch.language` are optional.
+- `mcp_project_param` defaults to enabled for compatibility; strict-schema clients can set it to `false` and pass attribution via the `X-WebSearch-Project` header.
+- Extension points are compile-time Go registration (`mcphub.RegisterUpstream` / `mcp.WithCustomSearchProvider`); runtime plugin loading is not supported.
+
 ## v3.11.8 — 2026-12-14 (cleanfetch batch writes and PDF labeling)
 
 > Batch cleanfetch wrote output files without the source URL, so same-second results with the same title landed on the same filename and overwrote each other; only the last file still passed its `result_ref` integrity check. Non-PDF results also kept the `pdf-lib` parse label and were read back as PDF. This release fixes both with upstream go-webfetch v0.3.2 and exposes a custom output writer.

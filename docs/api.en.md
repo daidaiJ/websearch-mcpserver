@@ -191,7 +191,9 @@ All four tools share a unified response contract (full details in [docs/search.e
 - The request context flows through to every engine, so a client disconnect stops the wait; `smartsearch.engine_timeout_sec` (default 10s) is a per-engine soft timeout — a timed-out engine is reported as `timeout` in the failure list while other engines still return results
 - Result dates carry a `date_source` provenance state; response headers include `retrieved_at` / `cache_age_seconds` and a fixed `usage_note`
 - Oversize search results retain provenance, counts, candidate titles/URLs/sources/short excerpts and `result_ref`; saved webpage/PDF bodies also provide a reference. Use MCP to read the body without client access to container files
+- Other tools share a unified 32768-character text limit; oversized output is saved to the same `search-*.md` files with `result_ref` plus head/tail previews, falling back to inline text if persistence fails
 - The same endpoint mounts read-only Resources `search://capabilities` and `search://health` (no tool slots, no secrets; `mcp_resources` disables them)
+- Tool schemas keep the internal `project` attribution parameter by default; with `mcp_project_param: false` it is hidden everywhere and attribution reads the `X-WebSearch-Project` request header
 
 #### Reading Long Results
 

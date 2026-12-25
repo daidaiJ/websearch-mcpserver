@@ -4,7 +4,7 @@
 
 ---
 
-> 包接口、工具调用链与改动落点详见 [docs/developers.md](docs/developers.md)。
+> 包接口、工具调用链与改动落点详见 [docs/developers.md](docs/developers.md)；扩展点见 [docs/extending.md](docs/extending.md)；MCP 协议契约测试见 [docs/mcp-testing.md](docs/mcp-testing.md)。
 
 ---
 
@@ -107,6 +107,7 @@ pkg/
 - 测试文件与源文件同目录，命名 `*_test.go`
 - 运行测试：`go test ./...`
 - 引擎测试需要对应引擎可用（或 mock）
+- MCP 契约测试与可选 Inspector CLI 冒烟见 [docs/mcp-testing.md](docs/mcp-testing.md)（`mcp/contract_test.go`、`tools/mcp-smoke.sh` + 手动 workflow）
 
 ### 国际化（i18n）
 
@@ -130,6 +131,9 @@ pkg/
 | DDG / arXiv 限流 | 服务端窗口限流，引擎内置钳制（DDG 1/s·6/min，arXiv 1/s·12/min + 3s 间隔）+ 429 冷却避让 + 预算感知重试 | 调整限流参数须实测校准，勿放宽内置上限 |
 | 360 搜索（so360，2026-10-06 出口实测） | 直连与代理均 HTTP 200 + 自然结果（`li.res-list` + `data-mdurl` 真实 URL，`div.g-mohe` 特型卡需过滤）；解析契约对齐上游 so360.py | 已注册（`so360.enabled`，默认关闭）；验证码页 wappass 按反爬拦截报错 |
 | AnySearch 匿名档（2026-10-06 出口实测） | 直连与代理均 200，POST 不带 Authorization 即匿名 IP 限流档（上游 anysearch.py 注释同口径），结果在 `data.results` | KeyPool 为空自动走匿名档，本端保守钳制 1/s·20/min；上游未公布阈值，调参须实测 |
+| AnySearch `/v1/extract`（v3.11.9） | 搜索解析 `published_at`、透传 `zone` / `language`、`num_results` 钳制上游上限 10；`/v1/extract` 接入 cleanfetch 远端链（`mcp_hub.fetch_mode` 非 off）与诊断试抓，共用 Key 池与匿名档 | 匿名档仍受上游 20 次/天与本地保守钳制；错误保留 `error_code` / `request_id`、继续屏蔽上游 `message`；阈值调参须实测 |
+| 默认模式与统一响应预算（v3.11.9） | 零 Key 默认 `mode: mcphub`（Default 与两份配置样例）；非 smartsearch 工具文本输出统一 32768 字符上限，超限完整落盘 `search-*.md` 并返回 `result_ref` + 头尾预览（落盘失败回退内联）；`mcp_project_param` 默认启用，`false` 隐藏 `project` 参数，归属改读 `X-WebSearch-Project` | 改默认模式或输出预算需同步 CHANGELOG、配置样例、docs/configuration、docs/search 与测试；`smartsearch.inline_max_chars` 只控制 smartsearch 单查询内联策略 |
+| MCP 扩展点与契约测试（v3.11.9） | `mcphub.RegisterUpstream` 进程内注册自定义 MCP 上游；`mcp.WithCustomSearchProvider` 注入主搜索 Provider；示例 `examples/youcom-hub`、`examples/brave-provider`；`mcp/contract_test.go` 覆盖三传输，`tools/mcp-smoke.sh` + 手动 workflow 跑 Inspector | 扩展为编译期 Go 注册，无运行时插件；改工具 Schema/注解/响应预算/路由须同步契约测试与 docs/mcp-testing |
 | Wikipedia / Google News（2026-10-06 出口实测） | 直连均超时；代理下 Wikipedia MediaWiki API 200 + 正常 JSON，Google News RSS 200 + 52 item 且 batchexecute RPC 可回源发布方 URL（f.req 须三层嵌套 + ts 数字形态，否则 400） | 已注册（均需代理，无可用代理解析时跳过）；Google News 解析契约对齐上游 gnews.py |
 | 腾讯云元宝搜索（2026-10-24 接入） | API KEY 方式 `POST api.wsa.cloud.tencent.com/SearchPro`，Bearer sk-...，返回 `Response.Pages[]`（JSON 字符串）；每月免费 2000 次，超出按量后付费（约 20 元/千次） | 已注册（`yuanbao.*`，默认不加入 apipool；hybrid 有 Key 时参与）；`yuanbao.monthly_limit` 默认 2000 并在请求前落盘拦截，禁止默认放开 |
 | TinyFish / Keenable 供应商（2026-10-24 接入） | TinyFish 仅 Key 档（免费搜索 12000 次/天、fetch 1000 URL/天，00:00 UTC 重置，国内直连实测无需代理）；Keenable 未配 Key 自动走 public 免 Key 端点（`X-Keenable-Title` 标识，按出口 IP 限流） | 均已注册（`tinyfish.*` / `keenable.*`）；两者默认不进 `apipool.engines`，hybrid 中 TinyFish 有 Key 即参与、Keenable 的 public 档需显式 `enabled: true` 才参与（质量待观察）；fetch 能力并入 cleanfetch 远端抓取链（沿用 `mcp_hub.fetch_mode`） |
@@ -140,7 +144,6 @@ pkg/
 | CLI 配置自检 `validate` / `doctor`（2026-12-03 接入） | `validate` 离线检查 YAML、未知键、mode/端口/Key/代理/来源/路径/PDF/看板；`doctor` 追加代理、Everything 与本地服务端口探测；支持 `--json`、`--timeout`、`--offline`，退出码 0/1 | 配置加载失败也输出 `config.load` 错误与汇总，不提前退出；检查不含 Key 值；实现住 `pkg/doctor`，CLI 入口 `cmd/cli/main.go` |
 | 国际化（i18n，2026-10-25 治理） | `language: auto|zh|en` 覆盖日志 / MCP 工具描述与参数 Schema / 控制中心 / 工具返回内容四面（八域）；文案住 `pkg/i18n/locales/<域>.<语言>.json`，go-i18n + x/text 运行时，审计测试 `pkg/i18n/catalog_test.go` 双向比对代码引用与目录条目 | 新增文案只动 JSON + 用 key，勿在调用点写裸字符串；MCP 描述注册时固化、改语言需重启；HTTP 面按 `Accept-Language` 每请求协商；工具返回内容只治理本服务自产文案（外部内容与 `format_md.go` 骨架不动）；改错误文案必须同步核对三处关键词判类 |
 | GitHub（2026-10-24 接入） | `api.github.com` 国内直连可达无需代理；匿名 search 10/min、core 60/h，PAT 提额 search 30/min、core 5000/h（官方 docs 核对）；github.com HTML 是 JS 渲染抓不到，搜索与 cleanfetch 仓库/blob 特判均优先走 REST API（`blob` 走 contents API 取原文——raw.githubusercontent CDN 国内无代理不可达，勿改回），API 失败自动回退（搜索回 Bing `site:github.com`，抓取回 webfetch → Jina 链）；code search 要求认证不做 | 已注册（`github.enabled`，默认关闭；`github.api_key`/`token_list` 配 PAT，env `GITHUB_TOKEN`）；限流冷却取 Retry-After / x-ratelimit-reset；EngineAdapters.GitHub 收接口类型（typed-nil 陷阱见 InitGithubEngine 注释） |
-| Firecrawl / You.com（2026-12-03 接入） | Firecrawl v2 Search 零 Key 档按出口 IP 每月 1000 credits，国内直连可用，配 Key 走 Bearer；You.com 免费 MCP 档按出口 IP 每天 100 次，国内直连通常超时，`proxy_required` 默认 true 时无代理快速失败 | 已注册（`firecrawl.*` / `youcom.*`）；零 Key 档默认不自动进 `hybrid`，需显式 `enabled: true` 或写入 `apipool.engines`；apipool 权重 800 / 500 |
 | Reddit（2026-10-24 评审后整线放弃） | 浏览器 UA 全拦（HTML/.json/api 均 403），`.rss` 用脚本 UA 可达但 PullPush 被 Cloudflare 挡死；官方 2026-09-30 公告：新公共 API 申请 2026-10-31 截止、RSS 2026-11-13 全线停、未注册 app 2027-01-12 移除、公共 Data API 2027-03 终止 | 两条候选通道（OAuth script app / RSS 兜底）均在死线上，收益期 < 5 个月，不立项；OAuth 调研结论留档 docs/optimization-roadmap.md N7，上游重开（Devvit/普适免费档）再议 |
 
 ---
@@ -202,13 +205,15 @@ docker build -t websearch-mcpserver .
 2. **预览版只发预览 tag**：tag 形如 `vX.Y.Z-preview.N`，release.yml 检测 `-preview` 自动 `--prerelease` 并跳过 GHCR；不进 CHANGELOG 正式版本区（记 Unreleased/预览段），不打 `-registry` tag、不进 MCP Registry。
 3. **外部贡献吸收必须显式署名**（开源尊重，硬规则）：压缩聚合不能丢失作者归属——author 字段 + GitHub noreply 邮箱保证提交在 GitHub 上关联到贡献者账号与头像；相关 commit message 追加 `Credit: 来自 PR #N（作者 @handle）…` 标注来源；CHANGELOG（中英）与预览版 release notes 中必须致谢贡献者并列明其贡献范围。
 
-## 当前状态与活跃待办（2026-12-03）
+## 当前状态与活跃待办（2026-12-25）
 
 > 已完成任务的详细交接已归档到 `.handoff/archive/agents-md-handoff-snapshot-2026-11-16.md`（不入库）；各专题证据保留在 `.handoff/<topic>.md`。
 
 ### 当前版本与未发布改动
 
-- 最新正式发布：`v3.11.6`（单 URL 预算用 `trace.Within` 在墙钟边界返回，取消通知后台收尾；hub fetch 默认按配置供应商数一半并发，`mcp_hub.fetch_fanout` 可调；多条目 fetch 先发 search/URL 清单，再按完成顺序发进度正文，超 32KB 落盘；`cleanfetch.total_timeout_sec` 默认 20s）；上一版 `v3.11.5` 落地单 URL 链预算。
+- 最新正式发布：`v3.11.9`（零 Key 默认 mcphub、AnySearch 新字段与 `/v1/extract` 接入 cleanfetch、非 smartsearch 工具统一 32 KiB 响应预算与 `result_ref` 落盘、`mcp_project_param` 开关、MCP 上游/主搜索 Provider 扩展点、go-sdk 契约测试与 Inspector 冒烟、go-webfetch v0.4.0 噪声清洗）。
+- 上一版：`v3.11.8` cleanfetch 批量落盘独占创建与 PDF 标记修复；`v3.11.7` 进度推送与抓取等待解耦；`v3.11.6` / `v3.11.5` fetch 墙钟边界与单 URL 整链预算。
+- **v3.11.9 变更提醒**：内存默认与配置样例的 `mode` 改为 `mcphub`；非 smartsearch 工具文本输出固定 32768 字符上限，超限落盘返回 `result_ref`；`mcp_project_param` 默认启用，显式 `false` 隐藏 `project` 参数并通过 `X-WebSearch-Project` 归属；`go-webfetch v0.4.0` 会改变部分 cleanfetch 正文。
 - **预算到点必须走 `trace.Within`**：MCP SDK 在 context 取消后会同步发送 `notifications/cancelled` 并最多等 5s，直接等被取消的调用栈会把墙钟拖出预算；`Within` 立即返回并记 `budget_<n>s` 边界。
 - **hub fetch 扇出宽度**：`fetchFanout(n) = ceil(n/2)`（3 家 → 2 路），`mcp_hub.fetch_fanout` 覆盖；改默认值先跑 `TestHubFetchFansOutHalfTheProviders` 与 `TestHubFetchTotalTimeout`。
 - `v3.11.2` 由 `v3.11.1` 之后的修复聚合：补抓预算不再继承网关 120s 死线；`sitefetch` 名单按 `proxy_state` 匹配（direct 失败持久化，代理可用时的瞬时失败走 TTL）；CLI `sitefetch list/add/remove/import`；相对 `blocklist_file` 统一按配置文件目录解析。
@@ -229,6 +234,8 @@ docker build -t websearch-mcpserver .
 - [ ] LlamaParse 真实链路长期回归：9.7MB+ 病态 PDF 直连/代理稳定性、429 与 5 并发表现、`job.usage.credits` 延迟窗口、扫描件批量质量
 - [ ] 平台整包真机走查剩余部分：按包内 README 启动，安装 `skills/websearch-mcp` 并确认工具清单与项目标签
 - [ ] `log_level` 与失败留痕真机复验：`error` 下无 info/debug 落盘，并发失败有 `search_failed` / `smartsearch_failed`
+- [ ] v3.11.9 默认 `mcphub` 与统一 32 KiB 输出预算真机回归（长工具输出落盘、`result_ref` 分段读回）
+- [ ] v3.11.9 扩展示例真网验证：`examples/brave-provider`（需 API Key）与 `examples/youcom-hub`（免费 MCP 档）；Inspector CLI 冒烟（`tools/mcp-smoke.sh` 手动 workflow）真实运行
 
 ### 候选 / 未开工
 
@@ -260,5 +267,6 @@ docker build -t websearch-mcpserver .
 | 外部 PR 吸收（#30/#31、#33） | `.handoff/eco-absorb-providers.md`；#33 见 CHANGELOG v3.11.0 |
 | GitHub 引擎 / Reddit 调研 | `.handoff/github-reddit-access.md`、`docs/optimization-roadmap.md` N7 |
 | 控制中心快捷方式 | `.handoff/shortcut-sync.md` |
+| MCP 工具面、扩展点与契约测试（v3.11.9） | CHANGELOG v3.11.9；`docs/extending.md`、`docs/mcp-testing.md`、`docs/mcphub-custom-upstream-design.md` |
 | 本机环境 / grok CLI | `.handoff/local-env-and-grok-cli.md`（v3.10.2 时期，部署现状以上方运维待办为准） |
 | 历史发布 / 回收 / 整包 | `.handoff/archive/agents-md-handoff-snapshot-2026-11-16.md` |

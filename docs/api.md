@@ -191,7 +191,9 @@ MCP 客户端通过此端点完成协议握手、工具列表获取和工具调�
 - 请求 context 全程下传各引擎：客户端断连即停止等待；`smartsearch.engine_timeout_sec`（默认 10s）为单引擎软超时，超时引擎按 `timeout` 进失败清单，其余引擎结果照常返回
 - 结果日期带 `date_source` 三态来源注记，响应头含 `retrieved_at` / `cache_age_seconds` 与固定 `usage_note`
 - 渲染结果超 `smartsearch.inline_max_chars`（默认 32768）时整体落盘 `fetchdata/search-*.md`，响应内保留溯源头、统计、候选标题/URL/来源/短摘录与 `result_ref`。网页/PDF 落盘同样提供引用；常规读取通过 MCP，无需客户端访问容器文件
+- 其余工具文本输出共用 32768 字符统一上限，超限完整落盘同类 `search-*.md` 并返回 `result_ref` 与头尾预览；落盘失败回退内联
 - 同一端点挂载只读 Resource `search://capabilities` 与 `search://health`（不占工具槽位、不带密钥，`mcp_resources` 可关）
+- 工具 Schema 默认保留内部 `project` 统计参数；`mcp_project_param: false` 时全部隐藏，调用归属改读 `X-WebSearch-Project` 请求头
 
 #### 长结果读取
 
