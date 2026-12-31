@@ -163,6 +163,9 @@ func (a *AcademicAdapter) SearchAcademicRawContext(ctx context.Context, query st
 	searcher.TimeRange = core.ParseTimeRange(opt.TimeRange)
 
 	responses := searcher.Search(ctx, query, opt.Page)
+	if opt.Page == 1 {
+		academic.RecoverExactTitle(ctx, a.engines, responses, query, searcher.TimeRange)
+	}
 
 	// 保留 per-engine 排名信息（评分增强的 RRF 融合依赖各引擎内部顺序）
 	var engineErrors map[string]string
@@ -189,6 +192,10 @@ func (a *AcademicAdapter) SearchAcademicRawContext(ctx context.Context, query st
 			}
 			if hasScore {
 				sort.SliceStable(results, func(i, j int) bool {
+					exactI, exactJ := academic.ExactAcademicTitle(query, results[i].Title), academic.ExactAcademicTitle(query, results[j].Title)
+					if exactI != exactJ {
+						return exactI
+					}
 					return results[i].Score > results[j].Score
 				})
 			}
@@ -254,8 +261,12 @@ func (a *AcademicAdapter) lookupPaper(ctx context.Context, kind, id string, engi
 		}
 		return result, errors.New(i18n.T("search.academic.no_results"))
 	}
-	raw = antirobot.DeduplicateResults(raw)
 	results := toSearchResults(raw)
+	if kind == "doi" {
+		for _, r := range results[1:] {
+			results[0] = enhance.MergePaper(results[0], r)
+		}
+	}
 	if len(results) > 1 {
 		results = results[:1]
 	}
@@ -275,9 +286,15 @@ func (a *AcademicAdapter) enrichOAPDF(ctx context.Context, results []core.Search
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			pdf, err := academic.UnpaywallPDF(ctx, results[i].DOI, a.unpaywallEmail)
-			if err == nil && pdf != "" {
-				results[i].PDFURL = pdf
+			links, err := academic.UnpaywallFulltext(ctx, results[i].DOI, a.unpaywallEmail)
+			if err != nil {
+				return
+			}
+			for _, l := range links {
+				results[i].Fulltext = antirobot.AddFulltext(results[i].Fulltext, l)
+				if l.Kind == "pdf" && results[i].PDFURL == "" {
+					results[i].PDFURL = l.URL
+				}
 			}
 		}(i)
 	}
@@ -307,6 +324,7 @@ func toSearchResults(all []antirobot.Result) []core.SearchResult {
 	results := make([]core.SearchResult, 0, len(all))
 	for _, r := range all {
 		results = append(results, core.SearchResult{
+			Engine:      r.Engine,
 			Title:       r.Title,
 			Url:         strings.TrimSpace(r.URL),
 			Content:     r.Content,
@@ -318,6 +336,7 @@ func toSearchResults(all []antirobot.Result) []core.SearchResult {
 			Journal:     r.Journal,
 			CitedBy:     r.CitedBy,
 			PDFURL:      r.PDFURL,
+			Fulltext:    r.Fulltext,
 			Score:       r.Score,
 		})
 	}
@@ -342,6 +361,17 @@ func (a *AcademicAdapter) MergeContent(query string, results []core.SearchResult
 				val.Authors, val.DOI, val.Journal,
 				core.FormatDateSource(val.PublishDate, val.DateSource),
 				val.PDFURL, citedByStr, val.Content))
+			shown := 0
+			for _, link := range val.Fulltext {
+				if link.URL == val.PDFURL || link.URL == val.Url {
+					continue
+				}
+				fmt.Fprintf(&buf, "\n- %s [%s/%s] %s\n", i18n.T("search.academic.candidate"), link.Source, link.Kind, link.URL)
+				shown++
+				if shown >= 4 {
+					break
+				}
+			}
 		} else {
 			buf.WriteString(core.FormatMD(i+1, val.Title, val.Url, val.Content))
 		}

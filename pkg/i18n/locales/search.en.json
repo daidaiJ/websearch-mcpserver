@@ -1,4 +1,5 @@
 {
+  "search.academic.candidate": "Full text candidate (access unverified)",
   "search.academic.no_result_prefix": "academic search returned no results (",
   "search.academic.no_result_suffix": ")",
   "search.history.mkdir_failed": "creating the history directory failed",

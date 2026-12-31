@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"websearch/pkg/antirobot"
-	webclient "websearch/pkg/client"
 )
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -65,7 +64,7 @@ func (e *openalexEngine) SearchContext(ctx context.Context, query string, page i
 		req.Header.Set("Authorization", "Bearer "+e.apiKey)
 	}
 
-	resp, err := webclient.Do(e.client, req)
+	resp, err := academicRequest(e.client, req, "openalex")
 	if err != nil {
 		return nil, fmt.Errorf("openalex request: %w", err)
 	}
@@ -98,6 +97,7 @@ type openalexWork struct {
 	Authorships     []openalexAuthorship `json:"authorships"`
 	PrimaryLocation *openalexLocation    `json:"primary_location"`
 	BestOALocation  *openalexLocation    `json:"best_oa_location"`
+	Locations       []openalexLocation   `json:"locations"`
 	OpenAccess      *openalexOA          `json:"open_access"`
 	PublicationDate string               `json:"publication_date"`
 	CitedByCount    int                  `json:"cited_by_count"`
@@ -148,15 +148,44 @@ func (e *openalexEngine) parse(data []byte) (*antirobot.SearchResponse, error) {
 	return &antirobot.SearchResponse{Engine: "openalex", Results: results}, nil
 }
 
-func openalexPDFURL(w openalexWork) string {
-	if w.PrimaryLocation != nil && w.PrimaryLocation.PDFUrl != "" {
-		return w.PrimaryLocation.PDFUrl
+func openalexFulltext(w openalexWork, resultURL string) []antirobot.FulltextLink {
+	var links []antirobot.FulltextLink
+	add := func(raw, kind string) {
+		if raw == "" || (kind == "landing" && (raw == resultURL || raw == w.DOI)) {
+			return
+		}
+		links = antirobot.AddFulltext(links, antirobot.FulltextLink{URL: raw, Source: "openalex", Kind: kind})
 	}
-	if w.BestOALocation != nil && w.BestOALocation.PDFUrl != "" {
-		return w.BestOALocation.PDFUrl
+	locations := []*openalexLocation{w.PrimaryLocation, w.BestOALocation}
+	for i := range w.Locations {
+		locations = append(locations, &w.Locations[i])
 	}
-	if w.OpenAccess != nil && w.OpenAccess.OAURL != "" {
-		return w.OpenAccess.OAURL
+	for _, loc := range locations {
+		if loc != nil {
+			add(loc.PDFUrl, "pdf")
+		}
+	}
+	// oa_url can refer to a repository record instead of the PDF.
+	if w.OpenAccess != nil {
+		kind := "landing"
+		if u, err := url.Parse(w.OpenAccess.OAURL); err == nil && strings.HasSuffix(strings.ToLower(u.Path), ".pdf") {
+			kind = "pdf"
+		}
+		add(w.OpenAccess.OAURL, kind)
+	}
+	for _, loc := range locations {
+		if loc != nil {
+			add(loc.LandingPage, "landing")
+		}
+	}
+	return links
+}
+
+func firstMetadataPDF(links []antirobot.FulltextLink) string {
+	for _, link := range links {
+		if link.Kind == "pdf" {
+			return link.URL
+		}
 	}
 	return ""
 }
@@ -195,12 +224,14 @@ func openalexWorkToResult(w openalexWork) (antirobot.Result, bool) {
 	}
 
 	doi := strings.TrimPrefix(w.DOI, "https://doi.org/")
+	links := openalexFulltext(w, resultURL)
 	return antirobot.Result{
 		Type:        antirobot.ResultPaper,
 		Title:       title,
 		URL:         resultURL,
 		Content:     reconstructAbstract(w.AbstractInvIdx),
-		PDFURL:      openalexPDFURL(w),
+		PDFURL:      firstMetadataPDF(links),
+		Fulltext:    links,
 		Authors:     strings.Join(authors, ", "),
 		PublishedAt: w.PublicationDate,
 		DateSource:  antirobot.DateSourceStructured,

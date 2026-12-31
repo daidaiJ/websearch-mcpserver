@@ -75,7 +75,7 @@ func cleanFetch(ctx context.Context, req *mcp.CallToolRequest, params *CleanFetc
 		if mode == "url_fetch" {
 			chain = webAttemptChainSpans(ctx, 20)
 			if chain == "" {
-				chain = recentAttemptChain(started, 15)
+				chain = webAttemptChain(ctx, 15)
 			}
 		}
 		telemetry.RecordEventContext(ctx, telemetry.Event{Kind: "tool", Tool: "cleanfetch", Query: query, Detail: mode, Success: err == nil, Duration: time.Since(started), ResultCount: count, Error: err, RequestID: requestID, AttemptChain: chain})

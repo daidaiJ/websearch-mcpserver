@@ -654,9 +654,17 @@ func (f *Fetcher) parseLocalPDF(ctx context.Context, localPath string) (*Result,
 	return f.parseLocalPDFWithPages(ctx, localPath, nil, 0)
 }
 
+// ExtractDownloadedPDFText runs only local text engines. A remote OCR request
+// may still be pending, and local file OCR has separate permission settings.
+func (f *Fetcher) ExtractDownloadedPDFText(ctx context.Context, path string, pages []int, maxPages int) (*Result, error) {
+	f.beginActivity()
+	defer f.endActivity()
+	return f.extractLocalText(ctx, path, pages, maxPages)
+}
+
 // parseLocalPDFWithPages parseLocalPDF 的按页版本：pages 非空时按指定页提取，
 // 否则 maxPages>0 时截前 N 页。扫描件回退 MinerU OCR 时传递选页范围。
-func (f *Fetcher) parseLocalPDFWithPages(ctx context.Context, localPath string, pages []int, maxPages int) (*Result, error) {
+func (f *Fetcher) extractLocalText(ctx context.Context, localPath string, pages []int, maxPages int) (*Result, error) {
 	var engineOpts []webfetch.PDFOption
 	if len(pages) > 0 {
 		engineOpts = append(engineOpts, webfetch.WithPDFPages(pages))
@@ -690,6 +698,15 @@ func (f *Fetcher) parseLocalPDFWithPages(ctx context.Context, localPath string, 
 		} else if !errors.Is(pdfiumErr, pdfium.ErrUnavailable) {
 			log.InfoT("log.fetch.webfetch.pdfium_fallback_failed", "err", pdfiumErr)
 		}
+	}
+
+	return nil, err
+}
+
+func (f *Fetcher) parseLocalPDFWithPages(ctx context.Context, localPath string, pages []int, maxPages int) (*Result, error) {
+	result, err := f.extractLocalText(ctx, localPath, pages, maxPages)
+	if err == nil {
+		return result, nil
 	}
 
 	if isPDFGuardFailure(err) {

@@ -1,12 +1,15 @@
 package enhance
 
 import (
+	"cmp"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 	"websearch/pkg/search/core"
 
+	"websearch/pkg/academic"
 	"websearch/pkg/antirobot"
 	"websearch/pkg/log"
 )
@@ -159,6 +162,12 @@ func EnhanceAcademicResults(query string, buckets []core.ScoreBucket, threshold 
 			if a.res.Journal == "" && r.Journal != "" {
 				a.res.Journal = r.Journal
 			}
+			if doiKey != "" && antirobot.NormalizeDOI(a.res.DOI) == antirobot.NormalizeDOI(r.DOI) {
+				a.res.Fulltext = slices.Clone(a.res.Fulltext)
+				for _, l := range r.Fulltext {
+					a.res.Fulltext = antirobot.AddFulltext(a.res.Fulltext, l)
+				}
+			}
 			if a.res.PDFURL == "" && r.PDFURL != "" {
 				a.res.PDFURL = r.PDFURL
 			}
@@ -181,6 +190,11 @@ func EnhanceAcademicResults(query string, buckets []core.ScoreBucket, threshold 
 			score += pdfBoost
 		}
 		score *= AcademicRecencyFactor(temporal, a.res.PublishDate)
+		// Keep distinct same-title editions above the default floor even when one
+		// provider is unavailable. A title match is not an identity match.
+		if academic.ExactAcademicTitle(query, a.res.Title) {
+			score += 0.03
+		}
 
 		a.res.Score = score
 		a.res.Engines = a.engineOrder
@@ -277,4 +291,38 @@ func applyAcademicScoreFloor(scored []core.SearchResult, buckets []core.ScoreBuc
 		})
 	}
 	return kept
+}
+
+// MergePaper combines two records for the same DOI, including partial-cache
+// retries. Prefer publisher metadata to the OpenAlex copy in either arrival
+// order. Never mutate a contributor slice owned by a cached result.
+func MergePaper(a, b core.SearchResult) core.SearchResult {
+	if b.Engine == "crossref" && a.Engine != "crossref" {
+		a, b = b, a
+	}
+	if len(b.Content) > len(a.Content) {
+		a.Content = b.Content
+	}
+	core.PreferDate(&a, b)
+	a.Title = cmp.Or(a.Title, b.Title)
+	a.Url = cmp.Or(a.Url, b.Url)
+	a.Authors = cmp.Or(a.Authors, b.Authors)
+	a.Journal = cmp.Or(a.Journal, b.Journal)
+	a.PDFURL = cmp.Or(a.PDFURL, b.PDFURL)
+	a.Fulltext = slices.Clone(a.Fulltext)
+	for _, l := range b.Fulltext {
+		a.Fulltext = antirobot.AddFulltext(a.Fulltext, l)
+	}
+	a.CitedBy = max(a.CitedBy, b.CitedBy)
+	a.Score = max(a.Score, b.Score)
+	a.Engine = cmp.Or(a.Engine, b.Engine)
+	sources := slices.Concat(a.Engines, b.Engines)
+	for _, engine := range []string{a.Engine, b.Engine} {
+		if engine != "" {
+			sources = append(sources, engine)
+		}
+	}
+	slices.Sort(sources)
+	a.Engines = slices.Compact(sources)
+	return a
 }

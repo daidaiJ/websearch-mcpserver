@@ -61,7 +61,7 @@ func FileSearch(ctx context.Context, req *mcp.CallToolRequest, params *FileSearc
 	started := time.Now()
 	count := 0
 	defer func() {
-		telemetry.RecordEventContext(ctx, telemetry.Event{Kind: "tool", Tool: "file_search", Query: params.Query, Success: err == nil, Duration: time.Since(started), ResultCount: count, Error: err, RequestID: requestID, AttemptChain: recentAttemptChain(started, 15)})
+		telemetry.RecordEventContext(ctx, telemetry.Event{Kind: "tool", Tool: "file_search", Query: params.Query, Success: err == nil, Duration: time.Since(started), ResultCount: count, Error: err, RequestID: requestID, AttemptChain: webAttemptChain(ctx, 15)})
 	}()
 
 	everythingMu.Lock()

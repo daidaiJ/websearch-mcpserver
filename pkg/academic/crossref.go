@@ -7,10 +7,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
+	"time"
 
 	"websearch/pkg/antirobot"
-	webclient "websearch/pkg/client"
 )
 
 // crossrefPath 单测可指向 httptest 服务。
@@ -45,7 +46,9 @@ func (e *crossrefEngine) SearchContext(ctx context.Context, query string, page i
 		offset = 0
 	}
 
-	u := crossrefURL(query, offset, timeRange)
+	return e.queryContext(ctx, crossrefURL(query, offset, timeRange))
+}
+func (e *crossrefEngine) queryContext(ctx context.Context, u string) (*antirobot.SearchResponse, error) {
 
 	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
@@ -53,7 +56,7 @@ func (e *crossrefEngine) SearchContext(ctx context.Context, query string, page i
 	}
 	req.Header.Set("User-Agent", "websearch/1.0 (mailto:search@example.com)")
 
-	resp, err := webclient.Do(e.client, req)
+	resp, err := academicRequest(e.client, req, "crossref")
 	if err != nil {
 		return nil, fmt.Errorf("crossref request: %w", err)
 	}
@@ -108,6 +111,49 @@ type crossrefItem struct {
 	ISSN      []string          `json:"ISSN"`
 	Publisher string            `json:"publisher"`
 	Score     float64           `json:"score"`
+	Links     []crossrefLink    `json:"link"`
+}
+
+type crossrefLink struct {
+	URL                 string `json:"URL"`
+	ContentType         string `json:"content-type"`
+	IntendedApplication string `json:"intended-application"`
+}
+
+// Crossref links may require a subscription or a text-mining agreement.
+// Keep these as candidates only, even when the declared media type is PDF.
+func crossrefFulltext(item crossrefItem) []antirobot.FulltextLink {
+	var links []antirobot.FulltextLink
+	for _, link := range item.Links {
+		media, _, _ := strings.Cut(link.ContentType, ";")
+		kind := "landing"
+		switch strings.ToLower(strings.TrimSpace(media)) {
+		case "application/pdf":
+			kind = "pdf"
+		case "text/html", "text/plain", "text/xml", "application/xml", "application/xhtml+xml":
+			kind = "text"
+		}
+		if u, err := url.Parse(link.URL); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+			switch {
+			case u.Host == "asmedigitalcollection.asme.org" && kind == "pdf":
+				u.Scheme = "https"
+				link.URL = u.String()
+			case u.Host == "link.springer.com" && strings.HasPrefix(u.Path, "/content/pdf/"):
+				u.Scheme = "https"
+				link.URL = u.String()
+				kind = "pdf"
+			case u.Host == "harvest.aps.org" && strings.HasSuffix(u.Path, "/fulltext"):
+				u.Scheme = "https"
+				link.URL = u.String()
+				kind = "text"
+			}
+		}
+		if strings.EqualFold(strings.TrimSpace(link.IntendedApplication), "text-mining") {
+			kind = "tdm"
+		}
+		links = antirobot.AddFulltext(links, antirobot.FulltextLink{URL: link.URL, Source: "crossref", Kind: kind})
+	}
+	return links
 }
 
 type crossrefAuthor struct {
@@ -182,6 +228,7 @@ func (e *crossrefEngine) parse(data []byte) (*antirobot.SearchResponse, error) {
 			Title:       title,
 			URL:         resultURL,
 			Content:     abstract,
+			Fulltext:    crossrefFulltext(item),
 			Authors:     strings.Join(authors, ", "),
 			PublishedAt: pubDate,
 			DateSource:  antirobot.DateSourceStructured,
@@ -193,4 +240,86 @@ func (e *crossrefEngine) parse(data []byte) (*antirobot.SearchResponse, error) {
 	}
 
 	return &antirobot.SearchResponse{Engine: "crossref", Results: results}, nil
+}
+
+// ExactAcademicTitle compares bibliographic titles independent of case and punctuation.
+func ExactAcademicTitle(query, title string) bool {
+	key := titleKey(query)
+	return len([]rune(key)) >= 8 && key == titleKey(title)
+}
+
+// RecoverExactTitle promotes title matches already present in Crossref's response.
+// On partial upstream failure only, a short title-specific query can recover a
+// match hidden beyond the first page of a general bibliographic search.
+func RecoverExactTitle(ctx context.Context, engines []antirobot.Engine, rs []antirobot.SearchResponse, query string, tr antirobot.TimeRange) {
+	key := titleKey(query)
+	if len([]rune(key)) < 8 || len(query) > 400 {
+		return
+	}
+	limited := false
+	idx := -1
+	for i, r := range rs {
+		if r.Engine == "openalex" && (strings.Contains(r.Error, "HTTP 429") || strings.Contains(r.Error, "HTTP 503")) {
+			limited = true
+		}
+		if r.Engine == "crossref" && r.Error == "" {
+			idx = i
+		}
+	}
+	if idx < 0 || !limited {
+		return
+	}
+	items := rs[idx].Results
+	for i, item := range items {
+		if titleKey(item.Title) == key {
+			items = append([]antirobot.Result{item}, append(slices.Clone(items[:i]), items[i+1:]...)...)
+			rs[idx].Results = items
+			if len(strings.Fields(query)) > 3 {
+				return
+			}
+			break
+		}
+	}
+	for _, engine := range engines {
+		e, ok := engine.(*crossrefEngine)
+		if !ok {
+			continue
+		}
+		u, err := url.Parse(crossrefURL(query, 0, tr))
+		if err != nil {
+			return
+		}
+		q := u.Query()
+		q.Del("query")
+		q.Set("query.title", query)
+		u.RawQuery = q.Encode()
+		ctx, cancel := context.WithTimeout(ctx, 9*time.Second)
+		defer cancel()
+		response, err := e.queryContext(ctx, u.String())
+		if err != nil {
+			return
+		}
+		seen := map[string]bool{}
+		var exact []antirobot.Result
+		for _, item := range response.Results {
+			id := antirobot.NormalizeDOI(item.DOI)
+			if titleKey(item.Title) == key && id != "" && !seen[id] {
+				item.Engine = "crossref"
+				exact = append(exact, item)
+				seen[id] = true
+				if len(exact) >= 5 {
+					break
+				}
+			}
+		}
+		if len(exact) > 0 {
+			for _, item := range items {
+				if !seen[antirobot.NormalizeDOI(item.DOI)] {
+					exact = append(exact, item)
+				}
+			}
+			rs[idx].Results = exact
+		}
+		return
+	}
 }

@@ -66,6 +66,8 @@
 
 五个检索工具互相衔接；已保存的长搜索、网页/PDF 正文通过 `cleanfetch` 分段读回，无需客户端访问容器文件。读取从 `offset=0` 开始，按 `next_offset` 续读到 `eof=true`。
 
+单篇 DOI 可通过 `academicsearch` 的 [fulltext 全文发现](docs/search.md#academicsearch--学术论文检索) 补查公开来源并探测 PDF 文件头。用 `save_pdf=true` 核验并保存原件，也可用题名、第一作者姓氏和年份检索。
+
 <p align="center">
   <img src="docs/images/toolchain.png" alt="smartsearch → academicsearch → cleanfetch → pdf_parser 工具链，以及 file_search 本地文件检索" width="900">
 </p>
