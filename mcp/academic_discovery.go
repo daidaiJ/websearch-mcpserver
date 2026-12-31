@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/PuerkitoBio/goquery"
 	"io"
 	"maps"
 	"net/http"
@@ -19,6 +18,8 @@ import (
 	"websearch/pkg/fetch/mineru"
 	"websearch/pkg/i18n"
 	"websearch/pkg/search"
+
+	"github.com/PuerkitoBio/goquery"
 )
 
 type fulltextDOIKey struct{}

@@ -108,7 +108,11 @@ func TestBackoffRecoveryAndCancellation(t *testing.T) {
 	g.turn <- struct{}{}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
-	if _, err := g.do(client, req.WithContext(ctx)); err != context.DeadlineExceeded {
+	resp, err := g.do(client, req.WithContext(ctx))
+	if resp != nil {
+		resp.Body.Close()
+	}
+	if err != context.DeadlineExceeded {
 		t.Fatalf("queued request ignored deadline: %v", err)
 	}
 	<-g.turn

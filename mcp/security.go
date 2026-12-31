@@ -369,7 +369,7 @@ func verifyPDFDownload(path string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	header, err := io.ReadAll(io.LimitReader(file, 1024))
 	if err != nil {
 		return 0, err

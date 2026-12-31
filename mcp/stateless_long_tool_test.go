@@ -2,12 +2,13 @@ package mcpserver
 
 import (
 	"context"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 	"websearch/pkg/config"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestStatelessLongToolResponse(t *testing.T) {

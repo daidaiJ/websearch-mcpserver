@@ -18,9 +18,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"golang.org/x/text/unicode/norm"
 	"websearch/pkg/antirobot"
 	"websearch/pkg/fetch/mineru"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 type archiveResult struct {
@@ -91,7 +92,7 @@ func inspectArchive(ctx context.Context, path, dir, doi, title, authors, year st
 	if err != nil {
 		return zero, errors.New("open_failed")
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	tail := make([]byte, min(size, 1024))
 	if _, err := f.ReadAt(tail, size-int64(len(tail))); err != nil || !validArchiveTail(tail) {
 		return zero, errors.New("missing_eof")
@@ -280,7 +281,7 @@ func publishArchive(src io.Reader, dir string) (archiveResult, error) {
 	if err != nil {
 		return zero, err
 	}
-	defer base.Close()
+	defer func() { _ = base.Close() }()
 	if err = base.Mkdir("academic", 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return zero, err
 	}
@@ -292,7 +293,7 @@ func publishArchive(src io.Reader, dir string) (archiveResult, error) {
 	if err != nil {
 		return zero, err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	actual, err := root.Stat(".")
 	if err != nil || !os.SameFile(info, actual) {
 		return zero, os.ErrInvalid
@@ -302,7 +303,7 @@ func publishArchive(src io.Reader, dir string) (archiveResult, error) {
 		return zero, err
 	}
 	staging := filepath.Base(tmp.Name())
-	defer root.Remove(staging)
+	defer func() { _ = root.Remove(staging) }()
 	h := sha256.New()
 	_, copyErr := io.Copy(io.MultiWriter(h, tmp), src)
 	if err = errors.Join(copyErr, tmp.Sync(), tmp.Close()); err != nil {
@@ -322,7 +323,7 @@ func publishArchive(src io.Reader, dir string) (archiveResult, error) {
 	if err != nil {
 		return zero, err
 	}
-	defer existing.Close()
+	defer func() { _ = existing.Close() }()
 	actual, err = existing.Stat()
 	if err != nil || !os.SameFile(actual, info) {
 		return zero, os.ErrInvalid
