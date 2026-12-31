@@ -2,6 +2,7 @@ package academic
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -112,7 +113,7 @@ func TestBackoffRecoveryAndCancellation(t *testing.T) {
 	if resp != nil {
 		resp.Body.Close()
 	}
-	if err != context.DeadlineExceeded {
+	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("queued request ignored deadline: %v", err)
 	}
 	<-g.turn
