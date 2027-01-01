@@ -1,4 +1,5 @@
 {
+  "search.academic.candidate": "全文候选（权限未核）",
   "search.academic.no_result_prefix": "学术引擎搜索无结果（",
   "search.academic.no_result_suffix": "）",
   "search.history.mkdir_failed": "创建历史目录失败",

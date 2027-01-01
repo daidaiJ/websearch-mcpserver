@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -361,9 +362,27 @@ func headCheckWithLimit(ctx context.Context, rawURL string, maxSizeMB int) error
 	return nil
 }
 
-// downloadPDFForCrop keeps the original file local only until qpdf selects pages.
-func downloadPDFForCrop(ctx context.Context, rawURL string) (string, func(), error) {
-	return downloadPDFWithLimit(ctx, rawURL, 200*1024*1024)
+// A publisher may return a login page with status 200 and application/pdf.
+// Never accept an embedded signature from within HTML.
+func verifyPDFDownload(path string) (int64, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = file.Close() }()
+	header, err := io.ReadAll(io.LimitReader(file, 1024))
+	if err != nil {
+		return 0, err
+	}
+	header = bytes.TrimSpace(bytes.TrimPrefix(header, []byte("\xef\xbb\xbf")))
+	if !bytes.HasPrefix(header, []byte("%PDF-")) {
+		return 0, errors.New(i18n.T("tool.pdf.not_pdf"))
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return 0, err
+	}
+	return info.Size(), nil
 }
 
 func downloadPDFWithLimit(ctx context.Context, rawURL string, maxBytes int64) (string, func(), error) {

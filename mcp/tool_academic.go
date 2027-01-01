@@ -11,10 +11,12 @@ import (
 	"time"
 
 	academicpkg "websearch/pkg/academic"
+	"websearch/pkg/antirobot"
 	"websearch/pkg/cache"
 	"websearch/pkg/i18n"
 	"websearch/pkg/log"
 	"websearch/pkg/search"
+	"websearch/pkg/search/enhance"
 	"websearch/pkg/telemetry"
 )
 
@@ -27,6 +29,35 @@ import (
 // academicsearch 工具：handler、学术搜索与结果合并。
 // AcademicSearchHandler 学术搜索 tool handler。
 func AcademicSearchHandler(ctx context.Context, req *mcp.CallToolRequest, params *AcademicSearchParams) (*mcp.CallToolResult, any, error) {
+	if params.MinerUPages != "" {
+		pages, e := parsePagesSpec(params.MinerUPages, pageSpecWidthCap)
+		if !params.SavePDF || e != nil || len(pages) == 0 || len(pages) > 20 {
+			return nil, nil, errors.New(i18n.T("tool.academic.invalid_pages"))
+		}
+		ctx = context.WithValue(ctx, archivePagesKey{}, pages)
+	}
+	if params.Author != "" || params.Year != "" {
+		year, e := strconv.Atoi(params.Year)
+		kind, _ := academicpkg.ParsePaperQuery(params.Query)
+		if e != nil || year < 1500 || year > 2999 || len(params.Year) != 4 || kind != "" || len(params.Engines) > 0 || strings.TrimSpace(params.Author) == "" || len(params.Query) > 600 || len(params.Author) > 256 || strings.ContainsAny(params.Query+params.Author, "\r\n") || (!params.Fulltext && !params.SavePDF) {
+			return nil, nil, errors.New(i18n.T("tool.academic.title_input"))
+		}
+		if params.SavePDF {
+			ctx = context.WithValue(ctx, archiveDOIKey{}, true)
+		}
+		report, _ := discoverReport(ctx, "", nil, academicpkg.Citation{Title: params.Query, Authors: params.Author, Year: params.Year})
+		return textResult(report), nil, nil
+	}
+	if params.Fulltext || params.SavePDF {
+		kind, doi := academicpkg.ParsePaperQuery(params.Query)
+		if kind != "doi" || len(params.Engines) > 0 {
+			return nil, nil, errors.New(i18n.T("tool.academic.fulltext_input"))
+		}
+		ctx = context.WithValue(ctx, fulltextDOIKey{}, doi)
+		if params.SavePDF {
+			ctx = context.WithValue(ctx, archiveDOIKey{}, true)
+		}
+	}
 	return doAcademicSearchWithRequest(ctx, req, params.Query, params.Engines, params.TimeRange, params.Page)
 }
 
@@ -50,7 +81,7 @@ func doAcademicSearchWithRequest(ctx context.Context, req *mcp.CallToolRequest, 
 	cacheHit := false
 	resultCount := 0
 	defer func() {
-		telemetry.RecordEventContext(ctx, telemetry.Event{Kind: "tool", Tool: "academicsearch", Query: query, Success: err == nil, Duration: time.Since(started), CacheHit: cacheHit, ResultCount: resultCount, Error: err, RequestID: requestID, AttemptChain: recentAttemptChain(started, 20)})
+		telemetry.RecordEventContext(ctx, telemetry.Event{Kind: "tool", Tool: "academicsearch", Query: query, Success: err == nil, Duration: time.Since(started), CacheHit: cacheHit, ResultCount: resultCount, Error: err, RequestID: requestID, AttemptChain: requestAttemptChain(ctx, 20, true)})
 	}()
 	if academicSearcher == nil {
 		return nil, nil, errors.New(i18n.T("tool.academic.disabled"))
@@ -86,7 +117,7 @@ func doAcademicSearchWithRequest(ctx context.Context, req *mcp.CallToolRequest, 
 					results, resultCount = merged.Results, len(merged.Results)
 					meta.EngineErrors = merged.EngineErrors
 				}
-				ret, mergeErr := formatAcademicResults(query, search.AcademicSearchResult{Results: results, EngineErrors: meta.EngineErrors})
+				ret, mergeErr := formatDiscovered(ctx, query, search.AcademicSearchResult{Results: results, EngineErrors: meta.EngineErrors})
 				if mergeErr == nil {
 					// 缓存命中：retrieved_at 为原检索时间，附带 cache_age_seconds
 					ret = provenanceHeaderForRequest(req, rec.CreatedAt, time.Since(rec.CreatedAt)) + ret
@@ -111,6 +142,13 @@ func doAcademicSearchWithRequest(ctx context.Context, req *mcp.CallToolRequest, 
 		attempted = academicEngineSelection(academicSearcher.AcademicEngines(), engines)
 	}
 	if err != nil {
+		if doi, _ := ctx.Value(fulltextDOIKey{}).(string); doi != "" && ctx.Err() == nil {
+			report, found := discoverReport(ctx, doi, nil, academicpkg.Citation{})
+			if found {
+				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: i18n.T("tool.academic.metadata_missing") + "\n" + report}}}, nil, nil
+			}
+			err = fmt.Errorf("%w\n%s", err, report)
+		}
 		// Zero hits across healthy engines is an empty result, not a provider
 		// failure; return it as a successful call so callers can distinguish
 		// "nothing matched" from "the engines failed".
@@ -138,7 +176,7 @@ func doAcademicSearchWithRequest(ctx context.Context, req *mcp.CallToolRequest, 
 	resultCount = len(res.Results)
 	recordAcademicProviderEvents(ctx, query, res.Results, res.EngineErrors, attempted, attemptsKnown, started, requestID)
 
-	ret, err := formatAcademicResults(query, res)
+	ret, err := formatDiscovered(ctx, query, res)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -226,7 +264,7 @@ func retryPartialAcademic(ctx context.Context, query string, opts search.Academi
 func mergeAcademicResults(base, extra []search.SearchResult) []search.SearchResult {
 	index := make(map[string]int, len(base)+len(extra))
 	key := func(r search.SearchResult) string {
-		if doi := strings.ToLower(strings.TrimSpace(r.DOI)); doi != "" {
+		if doi := antirobot.NormalizeDOI(r.DOI); doi != "" {
 			return "doi:" + doi
 		}
 		if url := strings.TrimSpace(r.Url); url != "" {
@@ -241,7 +279,11 @@ func mergeAcademicResults(base, extra []search.SearchResult) []search.SearchResu
 	for _, r := range extra {
 		k := key(r)
 		if i, ok := index[k]; ok {
-			merged[i] = r
+			if strings.HasPrefix(k, "doi:") {
+				merged[i] = enhance.MergePaper(merged[i], r)
+			} else {
+				merged[i] = r
+			}
 			continue
 		}
 		index[k] = len(merged)
@@ -269,8 +311,8 @@ func storeAcademicCache(requestCache *cache.Cache, key, timeRange string, result
 	}
 }
 
-// academicCacheKey 学术搜索的缓存键：query|timeRange|engines|page|partial=v2。
-// v2 起部分成功的结果也会缓存，并带 meta 记录失败引擎；旧键没有该元数据，
+// academicCacheKey 学术搜索的缓存键：query|timeRange|engines|page|partial=v5。
+// v5 保留限流时补回的精确题名及多渠道候选；旧键可能缺失这些字段，
 // 换键后重新检索，旧记录按原 TTL 淘汰。
 // page 必须参与（B7）：缺页码会让 page>=2 在 TTL 内命中第一页记录，分页静默退化。
 // engines 顺序保持调用方给定的顺序，不排序：引擎组合顺序本身是检索语义的一部分。
@@ -278,7 +320,7 @@ func academicCacheKey(query, timeRange string, engines []string, page int) strin
 	if page <= 0 {
 		page = 1
 	}
-	return query + "|" + timeRange + "|" + strings.Join(engines, ",") + "|page=" + strconv.Itoa(page) + "|partial=v2"
+	return query + "|" + timeRange + "|" + strings.Join(engines, ",") + "|page=" + strconv.Itoa(page) + "|partial=v5"
 }
 
 // academicProviderErrorsFromError extracts the adapter's "engine: message"

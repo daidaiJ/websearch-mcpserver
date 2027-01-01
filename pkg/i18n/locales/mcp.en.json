@@ -1,4 +1,9 @@
 {
+  "mcp.param.academic.year": "Four-digit publication year for exact-title discovery. Requires author.",
+  "mcp.param.academic.author": "First author surname for exact-title discovery. Requires year.",
+  "mcp.param.academic.mineru_pages": "With save_pdf, send explicit pages to MinerU, e.g. 1,3-4. Up to 20 pages. Omit to skip upload.",
+  "mcp.param.academic.save_pdf": "One DOI only. Discover and save a verified public PDF in the configured server directory. Off by default.",
+  "mcp.param.academic.fulltext": "For one DOI without engines, query additional public repositories and check PDF headers.",
   "mcp.tool.smartsearch.desc": "General-purpose web search for real-time information (news, technical docs, products, data). Keep the query focused and precise; piling up synonyms and secondary terms into a keyword list dilutes relevance.",
   "mcp.tool.smartsearch.intent": " Use the intent parameter to describe the goal of the search and get a more precise structured summary.",
   "mcp.tool.smartsearch.fetch": " Use fetch_top_n to fetch the full text of the top N scored results (default 0 = no fetch, max 5).",

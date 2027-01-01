@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -53,6 +54,11 @@ type SearchParamsNoIntent struct {
 
 // AcademicSearchParams 学术搜索参数。
 type AcademicSearchParams struct {
+	Author      string `json:"author,omitempty" jsonschema:"mcp.param.academic.author"`
+	Year        string `json:"year,omitempty" jsonschema:"mcp.param.academic.year"`
+	SavePDF     bool   `json:"save_pdf,omitempty" jsonschema:"mcp.param.academic.save_pdf"`
+	MinerUPages string `json:"mineru_pages,omitempty" jsonschema:"mcp.param.academic.mineru_pages"`
+	Fulltext    bool   `json:"fulltext,omitempty" jsonschema:"mcp.param.academic.fulltext"`
 	projectParams
 	Query     string   `json:"query" jsonschema:"mcp.param.academic.query"`
 	Engines   []string `json:"engines,omitempty" jsonschema:"mcp.param.academic.engines"`
@@ -141,46 +147,14 @@ func Init(conf config.Config, opts ...ServerOption) error {
 	return nil
 }
 
-// recentAttemptChain summarizes which providers were attempted during one
-// tool call and who returned the winning result. It reads the just-recorded
-// provider events and is therefore best-effort: a missing event only means
-// the chain is shorter, never that the tool call failed.
-func recentAttemptChain(started time.Time, limit int) string {
-	store := telemetry.Default()
-	if store == nil {
-		return ""
-	}
-	events, err := store.RecentFiltered(telemetry.EventFilter{Kind: "provider", Limit: limit})
-	if err != nil {
-		return ""
-	}
-	seen := map[string]bool{}
-	var attempted []string
-	winner := ""
-	for _, event := range events {
-		if !withinCall(event.OccurredAt, started) {
-			continue
-		}
-		if event.Provider == "" || seen[event.Provider] {
-			continue
-		}
-		seen[event.Provider] = true
-		attempted = append(attempted, event.Provider)
-		if event.Success && winner == "" {
-			winner = event.Provider
-		}
-	}
-	if len(attempted) == 0 {
-		return ""
-	}
-	if winner == "" {
-		return strings.Join(attempted, "→")
-	}
-	return i18n.T("tool.chain.result_from", "Chain", strings.Join(attempted, "→"), "Winner", winner)
-}
-
 // webAttemptChain presents only evidence carrying the current search request ID.
 func webAttemptChain(ctx context.Context, limit int) string {
+	return requestAttemptChain(ctx, limit, false)
+}
+
+// Academic providers run in parallel. Only sources contributing a hit
+// to this request may be credited, including multiple sources for one DOI.
+func requestAttemptChain(ctx context.Context, limit int, academic bool) string {
 	store, requestID := telemetry.Default(), telemetry.RequestID(ctx)
 	if store == nil || requestID == "" {
 		return ""
@@ -190,7 +164,7 @@ func webAttemptChain(ctx context.Context, limit int) string {
 		return ""
 	}
 	var chain []string
-	winner := ""
+	var contributors []string
 	seen := map[string]bool{}
 	for _, event := range events {
 		name := event.Provider
@@ -202,7 +176,11 @@ func webAttemptChain(ctx context.Context, limit int) string {
 			name = i18n.T("tool.chain.skipped", "Provider", name)
 		case "provider":
 			if event.Success {
-				winner = name
+				if !academic {
+					contributors = []string{name}
+				} else if event.ResultCount > 0 && !slices.Contains(contributors, name) {
+					contributors = append(contributors, name)
+				}
 			}
 		default:
 			continue
@@ -212,10 +190,10 @@ func webAttemptChain(ctx context.Context, limit int) string {
 			chain = append(chain, name)
 		}
 	}
-	if len(chain) == 0 || winner == "" {
+	if len(chain) == 0 || len(contributors) == 0 {
 		return strings.Join(chain, "→")
 	}
-	return i18n.T("tool.chain.result_from", "Chain", strings.Join(chain, "→"), "Winner", winner)
+	return i18n.T("tool.chain.result_from", "Chain", strings.Join(chain, "→"), "Winner", strings.Join(contributors, ", "))
 }
 
 // webAttemptChainSpans 与 webAttemptChain 同源，但保留每次尝试的耗时与
@@ -254,18 +232,7 @@ func webAttemptChainSpans(ctx context.Context, limit int) string {
 	return strings.Join(chain, "→")
 }
 
-func withinCall(occurredAt string, started time.Time) bool {
-	if occurredAt == "" {
-		return true
-	}
-	parsed, err := time.Parse(time.RFC3339, occurredAt)
-	if err != nil {
-		return true
-	}
-	return !parsed.Before(started.Add(-2 * time.Second))
-}
-
-// CloseRuntimeResources releases the MCP components after HTTP requests have drained.
+// CloseRuntimeResources releases MCP components after the transport stops.
 func CloseRuntimeResources() error {
 	closeTraceDump()
 	webfetchMu.Lock()

@@ -73,19 +73,20 @@ const (
 
 // Result 统一搜索结果。
 type Result struct {
-	Type        ResultType `json:"type"`
-	Title       string     `json:"title"`
-	URL         string     `json:"url"`
-	Content     string     `json:"content"`
-	PDFURL      string     `json:"pdf_url,omitempty"`
-	Authors     string     `json:"authors,omitempty"`
-	PublishedAt string     `json:"published_at,omitempty"`
-	DateSource  string     `json:"date_source,omitempty"` // PublishDate 的来源注记（DateSourceStructured / DateSourceSnippet）
-	DOI         string     `json:"doi,omitempty"`
-	Journal     string     `json:"journal,omitempty"`
-	CitedBy     int        `json:"cited_by,omitempty"`
-	Score       float64    `json:"score,omitempty"`
-	Engine      string     `json:"engine"`
+	Type        ResultType     `json:"type"`
+	Title       string         `json:"title"`
+	URL         string         `json:"url"`
+	Content     string         `json:"content"`
+	Fulltext    []FulltextLink `json:"fulltext,omitempty"`
+	PDFURL      string         `json:"pdf_url,omitempty"`
+	Authors     string         `json:"authors,omitempty"`
+	PublishedAt string         `json:"published_at,omitempty"`
+	DateSource  string         `json:"date_source,omitempty"` // PublishDate 的来源注记（DateSourceStructured / DateSourceSnippet）
+	DOI         string         `json:"doi,omitempty"`
+	Journal     string         `json:"journal,omitempty"`
+	CitedBy     int            `json:"cited_by,omitempty"`
+	Score       float64        `json:"score,omitempty"`
+	Engine      string         `json:"engine"`
 }
 
 // SearchResponse 单引擎搜索响应。

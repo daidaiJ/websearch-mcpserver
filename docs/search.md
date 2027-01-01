@@ -376,6 +376,12 @@ mcp_hub:
 
 ### `academicsearch` — 学术论文检索
 
+使用 `academicsearch(query="10.2221/jcsj.43.543", save_pdf=true)` 可在服务器配置的文件目录下创建 `academic/<SHA256>.pdf`。按 DOI 元数据补查题名、第一作者和年份。没有 DOI 时传完整题名、`author`（第一作者姓氏）、`year`（四位字符串）及 `fulltext=true` 或 `save_pdf=true`，在 OSTI 和 OpenAIRE 按题名查找。跨库补查可能发送公开题名。保存时依次尝试最多三个 HTTPS 文件地址，首个通过结构、页数及身份校验的原件按哈希去重。不写入文献库。普通下载沿用网页设置，启用远程 PDF 提供商时额外的 PDF 额度最多 32 MiB。已安装 qpdf、pdftotext 时可核验文字 PDF，扫描件另需 pdftoppm 和 Tesseract。版本标记 unknown 表示证据不足。只有显式增加 `mineru_pages="1,3-4"` 才会将已核验文件的指定页交给已配置的 MinerU，最多 20 页。返回 pending 时按任务号续取。
+
+来源遇到 HTTP 429 或 503 后按 Retry-After 或指数退避冷却。OpenAlex 限流时，第一页可从已选的 Crossref 提升或补查精确题名。
+
+对单篇 DOI 可调用 `academicsearch(query="10.2221/jcsj.43.543", fulltext=true)`。省略 `engines`，按需将 DOI 发往 OpenAIRE、OSTI、Semantic Scholar、DOI 出版页及匹配的国内期刊或 ChinaXiv，最多补查一条仓储页。对排序靠前的最多三个 HTTPS PDF 或全文候选探测文件头。仅 `pdf_header` 表示收到 PDF 签名，`landing` 为详情页，`tdm` 为文本挖掘接口，`unchecked` 表示未探测。用 `pdf_parser` 复核正文。普通检索只显示已有来源提供的候选。
+
 | 参数 | 类型 | 必填 | 说明 |
 |------|------|------|------|
 | `query` | string | ✅ | 搜索关键词；也可直接传入 DOI 或 arXiv id 走单篇精确查询（见下） |

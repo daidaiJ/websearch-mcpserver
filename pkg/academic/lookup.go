@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 
@@ -20,7 +21,8 @@ var (
 	unpaywallGate = make(chan struct{}, 4)
 )
 
-// LookupDOI queries only the allowed exact-lookup sources for a single DOI.
+// LookupDOI returns the matching records from each selected source. Keep the
+// provider records until the adapter can merge metadata and contributor names.
 func LookupDOI(ctx context.Context, doi string, crossref antirobot.CrossrefOpts, openalex antirobot.OpenAlexOpts) ([]antirobot.Result, map[string]error) {
 	doi = stringsTrimDOI(doi)
 	if doi == "" {
@@ -59,7 +61,10 @@ func LookupDOI(ctx context.Context, doi string, crossref antirobot.CrossrefOpts,
 		}()
 	}
 	wg.Wait()
-	return antirobot.DeduplicateResults(all), failures
+	want := antirobot.NormalizeDOI(doi)
+	return slices.DeleteFunc(all, func(r antirobot.Result) bool {
+		return antirobot.NormalizeDOI(r.DOI) != want
+	}), failures
 }
 
 // LookupArxivID 用 id_list 取单篇，不走关键词 Search()。
@@ -73,7 +78,7 @@ func LookupArxivID(ctx context.Context, id string) ([]antirobot.Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("arxiv request: %w", err)
 	}
-	resp, err := lookupClient.Do(req)
+	resp, err := academicRequest(lookupClient, req, "arxiv")
 	if err != nil {
 		return nil, fmt.Errorf("arxiv request: %w", err)
 	}
@@ -107,7 +112,7 @@ func lookupOpenAlexDOI(ctx context.Context, doi, apiKey string) ([]antirobot.Res
 	if apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
-	resp, err := lookupClient.Do(req)
+	resp, err := academicRequest(lookupClient, req, "openalex")
 	if err != nil {
 		return nil, fmt.Errorf("openalex request: %w", err)
 	}
@@ -140,7 +145,7 @@ func lookupCrossrefDOI(ctx context.Context, doi string) ([]antirobot.Result, err
 		return nil, fmt.Errorf("crossref request: %w", err)
 	}
 	req.Header.Set("User-Agent", "websearch/1.0 (mailto:search@example.com)")
-	resp, err := lookupClient.Do(req)
+	resp, err := academicRequest(lookupClient, req, "crossref")
 	if err != nil {
 		return nil, fmt.Errorf("crossref request: %w", err)
 	}

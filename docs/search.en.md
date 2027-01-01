@@ -376,6 +376,12 @@ Data stays in local SQLite (`search_history.storage_path`, default `history/sear
 
 ### `academicsearch` — Academic Paper Search
 
+Use `academicsearch(query="10.2221/jcsj.43.543", save_pdf=true)` to store a checked PDF in the configured output directory under `academic/<SHA256>.pdf`. DOI discovery also checks title, first author and year. For a work without a DOI, pass the exact title as query, `author` (first surname), `year` (four-digit string), and either `fulltext=true` or `save_pdf=true` to search OSTI and OpenAIRE by title. Discovery may send public titles to these services. Saving tries up to three HTTPS candidates and deduplicates the first verified file by hash. It does not import into a library. The normal fetch limit applies with an additional PDF allowance up to 32 MiB when a remote PDF provider is enabled. Verification requires qpdf and pdftotext, with pdftoppm and Tesseract for scans. Version unknown indicates insufficient evidence. Only explicit `mineru_pages="1,3-4"` sends selected pages to configured MinerU after verification (maximum 20). Resume pending tasks using their reference.
+
+HTTP 429 and 503 trigger per-source Retry-After or exponential cooldown. When OpenAlex is throttled, a selected Crossref source can promote or retrieve exact first-page title matches.
+
+For one DOI, use `academicsearch(query="10.2221/jcsj.43.543", fulltext=true)` without `engines`. This sends the DOI to OpenAIRE, OSTI, Semantic Scholar, the publisher and matching Chinese journal or ChinaXiv routes. It can inspect one repository page and probe up to three HTTPS PDF or text candidates. Only `pdf_header` indicates a PDF signature. A `landing` link is a record, `tdm` is a text-mining endpoint, and `unchecked` means no probe. Verify identity with `pdf_parser`. Normal queries show existing metadata candidates only.
+
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `query` | string | ✅ | Search keyword; a DOI or arXiv id can also be passed directly for single-paper lookup (see below) |

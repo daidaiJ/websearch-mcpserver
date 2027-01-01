@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"websearch/pkg/fetch/mineru"
 	"websearch/pkg/fetch/webfetch"
@@ -69,7 +70,7 @@ func PDFParserHandler(ctx context.Context, req *mcp.CallToolRequest, params *PDF
 			Detail:       parseEngine,
 			Error:        err,
 			RequestID:    requestID,
-			AttemptChain: recentAttemptChain(started, 10),
+			AttemptChain: webAttemptChain(ctx, 10),
 		})
 	}()
 	defer func() {
@@ -140,46 +141,69 @@ func PDFParserHandler(ctx context.Context, req *mcp.CallToolRequest, params *PDF
 		return nil, nil, errors.New(i18n.T("tool.pdf.webfetch_not_initialized"))
 	}
 
+	var result *webfetch.Result
 	if remote {
 		if err := validateURLSecurity(pdfPath); err != nil {
 			return nil, nil, err
 		}
-		maxSizeMB := cleanFetchMaxSizeMB
-		if maxSizeMB <= 0 {
-			maxSizeMB = 10
+		textLimit := cleanFetchMaxSizeMB
+		if textLimit <= 0 {
+			textLimit = 10
 		}
-		if webfetchInst.CanUseRemotePDFOCR(pdfPath) {
+		maxSizeMB := textLimit
+		remoteOCR := webfetchInst.CanUseRemotePDFOCR(pdfPath)
+		mineruFirst := false
+		for _, provider := range webfetchInst.OCRProviderStatus() {
+			if provider.Available && provider.SupportsURL {
+				mineruFirst = provider.Name == "mineru"
+				break
+			}
+		}
+		if remoteOCR {
 			maxSizeMB = webfetchInst.RemotePDFMaxSizeMB()
 		}
 		if err := headCheckWithLimit(ctx, pdfPath, maxSizeMB); err != nil {
 			return nil, nil, err
 		}
-	}
+		notifyProgress(ctx, req, 0, 1, i18n.T("tool.pdf.verifying"))
+		source, cleanup, downloadErr := downloadPDFWithLimit(ctx, pdfPath, int64(maxSizeMB)*1024*1024)
+		if downloadErr != nil {
+			return nil, nil, downloadErr
+		}
+		defer cleanup()
+		size, verifyErr := verifyPDFDownload(source)
+		if verifyErr != nil {
+			return nil, nil, verifyErr
+		}
 
-	var result *webfetch.Result
-	if remote {
 		var ocrErr error
-		if webfetchInst.CanUseRemotePDFOCR(pdfPath) {
+		if remoteOCR {
 			result, ocrErr = webfetchInst.ParseRemotePDFOCRWithPages(ctx, pdfPath, pages, maxPages)
 		}
-		if errors.Is(ocrErr, mineru.ErrPageLimit) || errors.Is(ocrErr, mineru.ErrRemoteURLRejected) {
-			result, ocrErr = parseRemotePDFWithCrop(ctx, req, pdfPath, pages, maxPages)
+		// Extensionless publisher URLs are only sent through the configured precise
+		// file route after verifying the bytes. Reuse the same download on URL failures.
+		if mineruFirst && ctx.Err() == nil && (!remoteOCR || needsPDFCrop(ocrErr)) {
+			result, ocrErr = parseRemotePDFWithCrop(ctx, req, pdfPath, source, pages, maxPages)
 		}
 		errors.As(ocrErr, &pending)
 		if ctx.Err() != nil {
 			return nil, nil, fmt.Errorf("%s: %w", i18n.T("tool.pdf.cancelled"), errors.Join(ctx.Err(), ocrErr))
 		}
 		if result == nil {
-			maxSizeMB := cleanFetchMaxSizeMB
-			if maxSizeMB <= 0 {
-				maxSizeMB = 10
-			}
-			source, cleanup, downloadErr := downloadPDFWithLimit(ctx, pdfPath, int64(maxSizeMB)*1024*1024)
-			err = downloadErr
-			if err == nil {
-				defer cleanup()
-				localURL, _ := resolvePDFPath(source)
-				result, err = webfetchInst.FetchPDFWithPages(ctx, localURL, pages, maxPages)
+			if size > int64(textLimit)*1024*1024 {
+				err = errors.New(i18n.T("tool.security.pdf_over_download_limit", "Limit", textLimit))
+			} else {
+				if ocrErr == nil {
+					// With no remote provider, preserve configured local scanned-PDF handling.
+					localURL, _ := resolvePDFPath(source)
+					result, err = webfetchInst.FetchPDFWithPages(ctx, localURL, pages, maxPages)
+				} else {
+					result, err = webfetchInst.ExtractDownloadedPDFText(ctx, source, pages, maxPages)
+				}
+				if err == nil && garbledPDFText(result.Markdown) {
+					result = nil
+					err = errors.New(i18n.T("tool.pdf.garbled"))
+				}
 				if err == nil {
 					err = webfetchInst.StoreLargePDFResult(result, pdfPath)
 				}
@@ -235,20 +259,26 @@ func pdfTaskResult(result *mcp.CallToolResult, pending *mineru.TaskPendingError,
 	return result, nil
 }
 
-// parseRemotePDFWithCrop 远程 PDF 的本地裁切回退：MinerU 拒绝原文件（页数超限
-// 或源 URL 不可读）时，下载原件、用 qpdf 裁出所选页再走签名上传。
+func garbledPDFText(text string) bool {
+	bad := strings.Count(text, "\uFFFD")
+	return bad >= 8 && bad*10 >= utf8.RuneCountInString(text)
+}
+
+func needsPDFCrop(err error) bool {
+	var pending *mineru.TaskPendingError
+	if err == nil || errors.As(err, &pending) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	return errors.Is(err, mineru.ErrPageLimit) || errors.Is(err, mineru.ErrRemoteURLRejected) ||
+		strings.Contains(strings.ToLower(err.Error()), "failed to read file")
+}
+
+// parseRemotePDFWithCrop 从已核验的下载文件裁出所选页，再走 MinerU 签名上传。
 // mineru_page_batch_size > 0 时按批切分串行提交；累计页数受 mineru_page_budget
 // 预算约束，预算耗尽返回已解析部分并在 Preamble 说明续读页码（元数据先行、
 // 按需续读，避免一次调用烧掉当天全部 MinerU 额度）。
 // 每批开始/结束经 MCP progress notification 推送进度，agent 无需整批盲等。
-func parseRemotePDFWithCrop(ctx context.Context, req *mcp.CallToolRequest, pdfPath string, pages []int, maxPages int) (*webfetch.Result, error) {
-	notifyProgress(ctx, req, 0, 1, i18n.T("tool.pdf.mineru_downloading_for_crop"))
-	source, removeSource, err := downloadPDFForCrop(ctx, pdfPath)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", i18n.T("tool.pdf.crop_prepare_failed"), err)
-	}
-	defer removeSource()
-
+func parseRemotePDFWithCrop(ctx context.Context, req *mcp.CallToolRequest, pdfPath, source string, pages []int, maxPages int) (*webfetch.Result, error) {
 	total, err := mineru.PDFPageCount(ctx, source)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", i18n.T("tool.pdf.crop_failed"), err)

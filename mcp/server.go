@@ -22,7 +22,10 @@ func NewMCPServer(conf config.Config, opts *mcp.ServerOptions) *mcp.Server {
 	if opts == nil {
 		opts = &mcp.ServerOptions{}
 	}
-	if opts.KeepAlive == 0 {
+	if conf.MCPStateless {
+		// Stateless HTTP cannot send server-initiated pings. A rejected ping closes long tool calls.
+		opts.KeepAlive = 0
+	} else if opts.KeepAlive == 0 {
 		opts.KeepAlive = 30 * time.Second
 	}
 	// 工具选择纪律随 initialize 下发，客户端会并入系统提示；调用方显式设置时尊重其值。

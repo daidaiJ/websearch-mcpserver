@@ -182,3 +182,37 @@ func TestAcademicExactLookupAllFailuresRetainCause(t *testing.T) {
 		})
 	}
 }
+
+func TestExactDOILinkAndContributors(t *testing.T) {
+	old := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = old })
+	const doi = "10.2221/jcsj.43.543"
+	for _, other := range []bool{false, true} {
+		http.DefaultTransport = sourceControlTransport(func(r *http.Request) (*http.Response, error) {
+			body := `{"message":{"DOI":"10.2221/JCSJ.43.543","title":["Publisher"],"container-title":["Journal"]}}`
+			if r.URL.Host == "api.openalex.org" {
+				body = `{"title":"Index","doi":"https://doi.org/10.2221/jcsj.43.543","primary_location":{"pdf_url":"https://example.org/_pdf"},"cited_by_count":4,"abstract_inverted_index":{"Abstract":[0]}}`
+				if other {
+					body = strings.Replace(body, doi, "10.2221/other", 1)
+				}
+			}
+			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		})
+		a := newTestAdapter(&fakeEngine{name: "crossref"}, &fakeEngine{name: "openalex"})
+		got, err := a.SearchAcademicRaw(doi)
+		if err != nil || len(got.Results) != 1 {
+			t.Fatalf("results=%+v error=%v", got, err)
+		}
+		r := got.Results[0]
+		if r.Title != "Publisher" || r.Journal != "Journal" || r.Engine != "crossref" {
+			t.Errorf("publisher metadata lost: %+v", r)
+		}
+		if other {
+			if r.PDFURL != "" || r.CitedBy != 0 || len(r.Engines) > 1 {
+				t.Errorf("merged mismatched DOI: %+v", r)
+			}
+		} else if r.PDFURL != "https://example.org/_pdf" || r.Content != "Abstract" || r.CitedBy != 4 || !reflect.DeepEqual(r.Engines, []string{"crossref", "openalex"}) {
+			t.Errorf("incomplete exact result: %+v", r)
+		}
+	}
+}
