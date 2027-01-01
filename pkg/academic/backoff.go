@@ -41,6 +41,10 @@ type apiGate struct {
 
 var apiGates sync.Map // apiRoute -> *apiGate, one per configured upstream
 
+// apiRetryAfterMax caps a server-provided Retry-After so a pathological header
+// cannot disable an upstream for hours or days inside this process.
+const apiRetryAfterMax = 5 * time.Minute
+
 func academicRequest(client *http.Client, req *http.Request, source string) (*http.Response, error) {
 	ctx := req.Context()
 	if err := ctx.Err(); err != nil {
@@ -85,6 +89,9 @@ func (g *apiGate) do(client *http.Client, req *http.Request) (*http.Response, er
 		// Do not add another retry on top of the configured transport. A server's
 		// explicit deadline takes precedence over the local exponential window.
 		wait := antirobot.ParseRetryAfter(resp.Header.Get("Retry-After"))
+		if wait > apiRetryAfterMax {
+			wait = apiRetryAfterMax
+		}
 		g.delay = antirobot.NextCooldownDuration(g.delay, 3*time.Second, time.Minute, 0)
 		if wait <= 0 {
 			wait = g.delay

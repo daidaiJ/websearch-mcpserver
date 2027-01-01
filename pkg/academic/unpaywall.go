@@ -50,7 +50,7 @@ func UnpaywallFulltext(ctx context.Context, doi, email string) ([]antirobot.Full
 	if err != nil {
 		return nil, err
 	}
-	resp, err := lookupClient.Do(req)
+	resp, err := academicRequest(lookupClient, req, "unpaywall")
 	if err != nil {
 		return nil, err
 	}

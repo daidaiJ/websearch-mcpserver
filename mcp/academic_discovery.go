@@ -260,7 +260,7 @@ func acquireVerified(ctx context.Context, doi string, cite academic.Citation, li
 			}
 		}
 		if err != nil {
-			fmt.Fprintf(&b, "\narchive_failed [%s] %s\n", l.Source, err)
+			fmt.Fprintf(&b, "\n%s [%s] %s\n", i18n.T("tool.academic.archive_failed"), l.Source, archiveFailureText(err))
 			continue
 		}
 		fmt.Fprintf(&b, "\n### %s\nsource=%s\nurl=%s\npath=%s\nsha256=%s\npages=%d identity=%s version=%s reused=%t\n", i18n.T("tool.academic.archived"), l.Source, l.URL, a.Path, a.SHA256, a.Pages, a.Identity, a.Version, a.Reused)
@@ -273,9 +273,54 @@ func acquireVerified(ctx context.Context, doi string, cite academic.Citation, li
 	return b.String() + "\n" + i18n.T("tool.academic.no_archive") + "\n"
 }
 
+func archiveFailureText(err error) string {
+	code := err.Error()
+	var text string
+	switch code {
+	case "archive_dir_unconfigured":
+		text = i18n.T("tool.academic.archive_err.dir_unconfigured")
+	case "verifier_unavailable":
+		text = i18n.T("tool.academic.archive_err.verifier_unavailable")
+	case "ocr_unavailable":
+		text = i18n.T("tool.academic.archive_err.ocr_unavailable")
+	case "unsafe_url":
+		text = i18n.T("tool.academic.archive_err.unsafe_url")
+	case "download_failed":
+		text = i18n.T("tool.academic.archive_err.download_failed")
+	case "too_large":
+		text = i18n.T("tool.academic.archive_err.too_large")
+	case "incomplete_download":
+		text = i18n.T("tool.academic.archive_err.incomplete_download")
+	case "non_pdf":
+		text = i18n.T("tool.academic.archive_err.non_pdf")
+	case "missing_eof":
+		text = i18n.T("tool.academic.archive_err.missing_eof")
+	case "page_check_failed":
+		text = i18n.T("tool.academic.archive_err.page_check_failed")
+	case "single_page_unconfirmed":
+		text = i18n.T("tool.academic.archive_err.single_page_unconfirmed")
+	case "invalid_pdf":
+		text = i18n.T("tool.academic.archive_err.invalid_pdf")
+	case "identity_unverified":
+		text = i18n.T("tool.academic.archive_err.identity_unverified")
+	case "abstract_or_preview":
+		text = i18n.T("tool.academic.archive_err.abstract_or_preview")
+	case "check_cancelled":
+		text = i18n.T("tool.academic.archive_err.check_cancelled")
+	case "archive_write_failed":
+		text = i18n.T("tool.academic.archive_err.archive_write_failed")
+	case "open_failed":
+		text = i18n.T("tool.academic.archive_err.open_failed")
+	}
+	if text == "" {
+		return code
+	}
+	return text + " (" + code + ")"
+}
+
 func archiveMinerU(ctx context.Context, a archiveResult, pages []int) string {
 	if webfetchLazyCfg == nil || !webfetchLazyCfg.PDFParser.Enabled || !ensureWebFetch() || webfetchInst == nil {
-		return "mineru=disabled\n"
+		return "mineru=" + i18n.T("tool.academic.mineru.disabled") + "\n"
 	}
 	enabled := false
 	for _, p := range webfetchInst.OCRProviderStatus() {
@@ -284,11 +329,11 @@ func archiveMinerU(ctx context.Context, a archiveResult, pages []int) string {
 		}
 	}
 	if !enabled {
-		return "mineru=disabled\n"
+		return "mineru=" + i18n.T("tool.academic.mineru.disabled") + "\n"
 	}
 	for _, p := range pages {
 		if p < 1 || p > a.Pages {
-			return "mineru=invalid_page\n"
+			return "mineru=" + i18n.T("tool.academic.mineru.invalid_page") + "\n"
 		}
 	}
 	ctx = mineru.WithTaskWait(ctx, 55*time.Second)
@@ -296,12 +341,12 @@ func archiveMinerU(ctx context.Context, a archiveResult, pages []int) string {
 	if err != nil {
 		var pending *mineru.TaskPendingError
 		if errors.As(err, &pending) {
-			return "mineru=pending " + pending.Error() + "\n"
+			return "mineru=pending " + i18n.T("tool.academic.mineru.pending") + " " + pending.Error() + "\n"
 		}
-		return "mineru=failed\n"
+		return "mineru=" + i18n.T("tool.academic.mineru.failed") + "\n"
 	}
 	if result == nil || result.Markdown == "" {
-		return "mineru=empty\n"
+		return "mineru=" + i18n.T("tool.academic.mineru.empty") + "\n"
 	}
-	return "mineru=ok\n" + formatWebFetchResult(result)
+	return "mineru=" + i18n.T("tool.academic.mineru.ok") + "\n" + formatWebFetchResult(result)
 }

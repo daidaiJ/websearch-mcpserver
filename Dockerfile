@@ -44,7 +44,7 @@ FROM alpine:latest
 
 ARG TARGETARCH
 
-RUN apk --no-cache add qpdf
+RUN apk --no-cache add qpdf poppler-utils
 
 WORKDIR /app/
 

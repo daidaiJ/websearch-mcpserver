@@ -166,14 +166,39 @@ func PDFParserHandler(ctx context.Context, req *mcp.CallToolRequest, params *PDF
 			return nil, nil, err
 		}
 		notifyProgress(ctx, req, 0, 1, i18n.T("tool.pdf.verifying"))
-		source, cleanup, downloadErr := downloadPDFWithLimit(ctx, pdfPath, int64(maxSizeMB)*1024*1024)
-		if downloadErr != nil {
-			return nil, nil, downloadErr
+		var (
+			source     string
+			cleanup    func()
+			size       int64
+			downloaded bool
+		)
+		defer func() {
+			if cleanup != nil {
+				cleanup()
+			}
+		}()
+		ensureSource := func(limitMB int) error {
+			if downloaded {
+				return nil
+			}
+			path, remove, downloadErr := downloadPDFWithLimit(ctx, pdfPath, int64(limitMB)*1024*1024)
+			if downloadErr != nil {
+				return downloadErr
+			}
+			n, verifyErr := verifyPDFDownload(path)
+			if verifyErr != nil {
+				remove()
+				return verifyErr
+			}
+			source, cleanup, size, downloaded = path, remove, n, true
+			return nil
 		}
-		defer cleanup()
-		size, verifyErr := verifyPDFDownload(source)
-		if verifyErr != nil {
-			return nil, nil, verifyErr
+		if remoteOCR {
+			if err := probeRemotePDFHeader(ctx, pdfPath); err != nil {
+				return nil, nil, err
+			}
+		} else if err := ensureSource(textLimit); err != nil {
+			return nil, nil, err
 		}
 
 		var ocrErr error
@@ -181,31 +206,47 @@ func PDFParserHandler(ctx context.Context, req *mcp.CallToolRequest, params *PDF
 			result, ocrErr = webfetchInst.ParseRemotePDFOCRWithPages(ctx, pdfPath, pages, maxPages)
 		}
 		// Extensionless publisher URLs are only sent through the configured precise
-		// file route after verifying the bytes. Reuse the same download on URL failures.
+		// file route after verifying the bytes. Download the full file only when
+		// the remote OCR chain failed or a local crop is required.
 		if mineruFirst && ctx.Err() == nil && (!remoteOCR || needsPDFCrop(ocrErr)) {
-			result, ocrErr = parseRemotePDFWithCrop(ctx, req, pdfPath, source, pages, maxPages)
+			limitMB := textLimit
+			if remoteOCR {
+				limitMB = webfetchInst.RemotePDFMaxSizeMB()
+			}
+			if downloadErr := ensureSource(limitMB); downloadErr != nil {
+				ocrErr = errors.Join(ocrErr, downloadErr)
+			} else {
+				result, ocrErr = parseRemotePDFWithCrop(ctx, req, pdfPath, source, pages, maxPages)
+			}
 		}
 		errors.As(ocrErr, &pending)
 		if ctx.Err() != nil {
 			return nil, nil, fmt.Errorf("%s: %w", i18n.T("tool.pdf.cancelled"), errors.Join(ctx.Err(), ocrErr))
 		}
 		if result == nil {
-			if size > int64(textLimit)*1024*1024 {
-				err = errors.New(i18n.T("tool.security.pdf_over_download_limit", "Limit", textLimit))
-			} else {
-				if ocrErr == nil {
-					// With no remote provider, preserve configured local scanned-PDF handling.
-					localURL, _ := resolvePDFPath(source)
-					result, err = webfetchInst.FetchPDFWithPages(ctx, localURL, pages, maxPages)
+			if remoteOCR && !downloaded {
+				if fallbackErr := ensureSource(textLimit); fallbackErr != nil {
+					err = fallbackErr
+				}
+			}
+			if err == nil {
+				if size > int64(textLimit)*1024*1024 {
+					err = errors.New(i18n.T("tool.security.pdf_over_download_limit", "Limit", textLimit))
 				} else {
-					result, err = webfetchInst.ExtractDownloadedPDFText(ctx, source, pages, maxPages)
-				}
-				if err == nil && garbledPDFText(result.Markdown) {
-					result = nil
-					err = errors.New(i18n.T("tool.pdf.garbled"))
-				}
-				if err == nil {
-					err = webfetchInst.StoreLargePDFResult(result, pdfPath)
+					if ocrErr == nil {
+						// With no remote provider, preserve configured local scanned-PDF handling.
+						localURL, _ := resolvePDFPath(source)
+						result, err = webfetchInst.FetchPDFWithPages(ctx, localURL, pages, maxPages)
+					} else {
+						result, err = webfetchInst.ExtractDownloadedPDFText(ctx, source, pages, maxPages)
+					}
+					if err == nil && garbledPDFText(result.Markdown) {
+						result = nil
+						err = errors.New(i18n.T("tool.pdf.garbled"))
+					}
+					if err == nil {
+						err = webfetchInst.StoreLargePDFResult(result, pdfPath)
+					}
 				}
 			}
 			if ocrErr != nil {

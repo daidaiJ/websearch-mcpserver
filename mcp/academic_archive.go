@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"websearch/pkg/antirobot"
+	"websearch/pkg/config"
 	"websearch/pkg/fetch/mineru"
 
 	"golang.org/x/text/unicode/norm"
@@ -30,11 +31,54 @@ type archiveResult struct {
 	Reused                          bool
 }
 
+// archiveOutputDir resolves cleanfetch.file_output_dir with the same default
+// (exe sibling fetchdata/) used by smartsearch dumps.
+func archiveOutputDir() string {
+	return (config.CleanFetchConfig{FileOutputDir: searchDumpDir}).OutputDir()
+}
+
+// requireArchiveVerifier fails before downloading when the mandatory local PDF
+// verification tools are unavailable, so callers get an actionable error.
+func requireArchiveVerifier() error {
+	for _, tool := range []string{"qpdf", "pdftotext"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			return errors.New("verifier_unavailable")
+		}
+	}
+	return nil
+}
+
+func archiveOCRBinary() string {
+	if binary, err := exec.LookPath("tesseract"); err == nil {
+		return binary
+	}
+	base := os.Getenv("ProgramFiles")
+	if !filepath.IsAbs(base) {
+		return ""
+	}
+	binary := filepath.Join(base, "Tesseract-OCR", "tesseract.exe")
+	if _, err := os.Stat(binary); err != nil {
+		return ""
+	}
+	return binary
+}
+
+func archiveOCRReady() bool {
+	if _, err := exec.LookPath("pdftoppm"); err != nil {
+		return false
+	}
+	return archiveOCRBinary() != ""
+}
+
 // archivePaper never follows a link from a manuscript or writes to a caller-selected path.
 func archivePaper(ctx context.Context, raw, doi, title, authors, year string) (archiveResult, error) {
 	var zero archiveResult
-	if strings.TrimSpace(searchDumpDir) == "" {
+	dir := archiveOutputDir()
+	if strings.TrimSpace(dir) == "" {
 		return zero, errors.New("archive_dir_unconfigured")
+	}
+	if err := requireArchiveVerifier(); err != nil {
+		return zero, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	if err != nil || !allowedDiscoveryURL(req.URL) {
@@ -74,7 +118,7 @@ func archivePaper(ctx context.Context, raw, doi, title, authors, year string) (a
 		return zero, errors.New("incomplete_download")
 	}
 	defer cleanup()
-	return inspectArchive(ctx, path, searchDumpDir, doi, title, authors, year)
+	return inspectArchive(ctx, path, dir, doi, title, authors, year)
 }
 
 // Some journal PDFs leave a short residual cross-reference line after EOF.
@@ -115,6 +159,9 @@ func inspectArchive(ctx context.Context, path, dir, doi, title, authors, year st
 	first := string(archiveOutput(ctx, nil, 128<<10, "pdftotext", "-f", "1", "-l", "1", "-enc", "UTF-8", path, "-"))
 	identity := archiveIdentity(first, doi, title, authors, year)
 	if identity == "" && (len(strings.TrimSpace(first)) < 180 || garbledPDFText(first)) {
+		if !archiveOCRReady() {
+			return zero, errors.New("ocr_unavailable")
+		}
 		first = archiveOCR(ctx, path, 1)
 		if doi == "" && pages >= 3 && archiveIdentity(first, doi, title, authors, year) == "" {
 			// Scanned reports may start with an agency cover followed by a disclaimer.
@@ -179,16 +226,9 @@ func archiveOutput(ctx context.Context, in []byte, limit int64, tool string, arg
 	return data
 }
 func archiveOCR(ctx context.Context, path string, page int) string {
-	binary, err := exec.LookPath("tesseract")
-	if err != nil {
-		base := os.Getenv("ProgramFiles")
-		if !filepath.IsAbs(base) {
-			return ""
-		}
-		binary = filepath.Join(base, "Tesseract-OCR", "tesseract.exe")
-		if _, err := os.Stat(binary); err != nil {
-			return ""
-		}
+	binary := archiveOCRBinary()
+	if binary == "" {
+		return ""
 	}
 	png := archiveOutput(ctx, nil, 12<<20, "pdftoppm", "-f", fmt.Sprint(page), "-l", fmt.Sprint(page), "-singlefile", "-scale-to", "2400", "-png", path)
 	if len(png) == 0 {
@@ -201,7 +241,30 @@ var archiveDOILabel = regexp.MustCompile(`(?im)^\s*(?:doi\s*[:：]?\s*|https?://
 var archiveAbstract = regexp.MustCompile(`(?im)^\s*(abstract only|preview only|first page preview|摘要预览|仅供预览)\s*$`)
 var archiveRefs = regexp.MustCompile(`(?im)^\s*(?:references|bibliography|参考文献|(?:1[.]?\s+)?introduction|abstract|synopsis|摘\s*要|引\s*言)(?:\s|[:：.—-]|$)`)
 
+var archiveAuthorSep = strings.NewReplacer(";", ",", "，", ",", "；", ",", "、", ",")
+
 func archiveFold(s string) string {
+	ascii := true
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		var b strings.Builder
+		b.Grow(len(s))
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+				b.WriteByte(c)
+			}
+		}
+		return b.String()
+	}
 	return strings.Map(func(r rune) rune {
 		if unicode.IsLetter(r) || unicode.IsNumber(r) {
 			return unicode.ToLower(r)
@@ -210,14 +273,26 @@ func archiveFold(s string) string {
 	}, norm.NFKC.String(s))
 }
 func archiveIdentity(first, doi, title, authors, year string) string {
-	head := archiveRefs.Split(first, 2)[0]
+	head := first
+	if loc := archiveRefs.FindStringIndex(first); loc != nil {
+		head = first[:loc[0]]
+	}
 	if garbledPDFText(head) {
 		return ""
 	}
 	// Only use title-block evidence. A requested DOI may itself be cited by an
 	// unrelated article, while the real paper may cite another DOI in the text.
-	runes := []rune(head)
-	header := string(runes[:min(len(runes), 1800)])
+	header := head
+	if len(header) > 1800 {
+		count := 0
+		for i := range header {
+			if count == 1800 {
+				header = header[:i]
+				break
+			}
+			count++
+		}
+	}
 	text := archiveFold(header)
 	if strings.HasPrefix(doi, "10.1007/978-") && strings.HasSuffix(title, ")") {
 		if _, chapter, ok := strings.Cut(title, " ("); ok {
@@ -242,7 +317,7 @@ func archiveIdentity(first, doi, title, authors, year string) string {
 	if utf8.RuneCountInString(key) < 8 {
 		return ""
 	}
-	firstAuthor, _, _ := strings.Cut(strings.NewReplacer(";", ",", "，", ",", "；", ",", "、", ",").Replace(authors), ",")
+	firstAuthor, _, _ := strings.Cut(archiveAuthorSep.Replace(authors), ",")
 	words := strings.Fields(firstAuthor)
 	if len(words) == 0 {
 		return ""

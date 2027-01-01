@@ -274,10 +274,7 @@ func RecoverExactTitle(ctx context.Context, engines []antirobot.Engine, rs []ant
 		if titleKey(item.Title) == key {
 			items = append([]antirobot.Result{item}, append(slices.Clone(items[:i]), items[i+1:]...)...)
 			rs[idx].Results = items
-			if len(strings.Fields(query)) > 3 {
-				return
-			}
-			break
+			return
 		}
 	}
 	for _, engine := range engines {

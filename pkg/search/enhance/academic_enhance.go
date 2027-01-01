@@ -162,11 +162,13 @@ func EnhanceAcademicResults(query string, buckets []core.ScoreBucket, threshold 
 			if a.res.Journal == "" && r.Journal != "" {
 				a.res.Journal = r.Journal
 			}
-			if doiKey != "" && antirobot.NormalizeDOI(a.res.DOI) == antirobot.NormalizeDOI(r.DOI) {
-				a.res.Fulltext = slices.Clone(a.res.Fulltext)
+			if doiKey != "" && antirobot.NormalizeDOI(a.res.DOI) == antirobot.NormalizeDOI(r.DOI) && len(r.Fulltext) > 0 {
+				merged := make([]antirobot.FulltextLink, len(a.res.Fulltext), len(a.res.Fulltext)+len(r.Fulltext))
+				copy(merged, a.res.Fulltext)
 				for _, l := range r.Fulltext {
-					a.res.Fulltext = antirobot.AddFulltext(a.res.Fulltext, l)
+					merged = antirobot.AddFulltext(merged, l)
 				}
+				a.res.Fulltext = merged
 			}
 			if a.res.PDFURL == "" && r.PDFURL != "" {
 				a.res.PDFURL = r.PDFURL
@@ -309,14 +311,20 @@ func MergePaper(a, b core.SearchResult) core.SearchResult {
 	a.Authors = cmp.Or(a.Authors, b.Authors)
 	a.Journal = cmp.Or(a.Journal, b.Journal)
 	a.PDFURL = cmp.Or(a.PDFURL, b.PDFURL)
-	a.Fulltext = slices.Clone(a.Fulltext)
-	for _, l := range b.Fulltext {
-		a.Fulltext = antirobot.AddFulltext(a.Fulltext, l)
+	if len(b.Fulltext) > 0 {
+		merged := make([]antirobot.FulltextLink, len(a.Fulltext), len(a.Fulltext)+len(b.Fulltext))
+		copy(merged, a.Fulltext)
+		for _, l := range b.Fulltext {
+			merged = antirobot.AddFulltext(merged, l)
+		}
+		a.Fulltext = merged
 	}
 	a.CitedBy = max(a.CitedBy, b.CitedBy)
 	a.Score = max(a.Score, b.Score)
 	a.Engine = cmp.Or(a.Engine, b.Engine)
-	sources := slices.Concat(a.Engines, b.Engines)
+	sources := make([]string, 0, len(a.Engines)+len(b.Engines)+2)
+	sources = append(sources, a.Engines...)
+	sources = append(sources, b.Engines...)
 	for _, engine := range []string{a.Engine, b.Engine} {
 		if engine != "" {
 			sources = append(sources, engine)

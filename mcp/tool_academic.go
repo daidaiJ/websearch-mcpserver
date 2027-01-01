@@ -45,8 +45,7 @@ func AcademicSearchHandler(ctx context.Context, req *mcp.CallToolRequest, params
 		if params.SavePDF {
 			ctx = context.WithValue(ctx, archiveDOIKey{}, true)
 		}
-		report, _ := discoverReport(ctx, "", nil, academicpkg.Citation{Title: params.Query, Authors: params.Author, Year: params.Year})
-		return textResult(report), nil, nil
+		return handleAcademicTitleDiscovery(ctx, params)
 	}
 	if params.Fulltext || params.SavePDF {
 		kind, doi := academicpkg.ParsePaperQuery(params.Query)
@@ -59,6 +58,22 @@ func AcademicSearchHandler(ctx context.Context, req *mcp.CallToolRequest, params
 		}
 	}
 	return doAcademicSearchWithRequest(ctx, req, params.Query, params.Engines, params.TimeRange, params.Page)
+}
+
+func handleAcademicTitleDiscovery(ctx context.Context, params *AcademicSearchParams) (*mcp.CallToolResult, any, error) {
+	started := time.Now()
+	requestID := telemetry.RequestID(ctx)
+	if requestID == "" {
+		requestID = telemetry.NewRequestID()
+		ctx = telemetry.WithRequestID(ctx, requestID)
+	}
+	report, found := discoverReport(ctx, "", nil, academicpkg.Citation{Title: params.Query, Authors: params.Author, Year: params.Year})
+	count := 0
+	if found {
+		count = 1
+	}
+	telemetry.RecordEventContext(ctx, telemetry.Event{Kind: "tool", Tool: "academicsearch", Query: params.Query, Success: true, Duration: time.Since(started), ResultCount: count, RequestID: requestID, AttemptChain: requestAttemptChain(ctx, 20, true)})
+	return textResult(report), nil, nil
 }
 
 // doWebSearch 通用网页搜索逻辑。
@@ -145,6 +160,12 @@ func doAcademicSearchWithRequest(ctx context.Context, req *mcp.CallToolRequest, 
 		if doi, _ := ctx.Value(fulltextDOIKey{}).(string); doi != "" && ctx.Err() == nil {
 			report, found := discoverReport(ctx, doi, nil, academicpkg.Citation{})
 			if found {
+				engineErrors := res.EngineErrors
+				if len(engineErrors) == 0 {
+					engineErrors = academicProviderErrorsFromError(err)
+				}
+				recordAcademicProviderEvents(ctx, query, nil, engineErrors, attempted, attemptsKnown, started, requestID)
+				resultCount = 1
 				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: i18n.T("tool.academic.metadata_missing") + "\n" + report}}}, nil, nil
 			}
 			err = fmt.Errorf("%w\n%s", err, report)

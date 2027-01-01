@@ -362,6 +362,12 @@ func headCheckWithLimit(ctx context.Context, rawURL string, maxSizeMB int) error
 	return nil
 }
 
+// validPDFHeader rejects HTML pages that embed a PDF signature after markup.
+func validPDFHeader(header []byte) bool {
+	header = bytes.TrimSpace(bytes.TrimPrefix(header, []byte("\xef\xbb\xbf")))
+	return bytes.HasPrefix(header, []byte("%PDF-"))
+}
+
 // A publisher may return a login page with status 200 and application/pdf.
 // Never accept an embedded signature from within HTML.
 func verifyPDFDownload(path string) (int64, error) {
@@ -374,8 +380,7 @@ func verifyPDFDownload(path string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	header = bytes.TrimSpace(bytes.TrimPrefix(header, []byte("\xef\xbb\xbf")))
-	if !bytes.HasPrefix(header, []byte("%PDF-")) {
+	if !validPDFHeader(header) {
 		return 0, errors.New(i18n.T("tool.pdf.not_pdf"))
 	}
 	info, err := file.Stat()
@@ -383,6 +388,38 @@ func verifyPDFDownload(path string) (int64, error) {
 		return 0, err
 	}
 	return info.Size(), nil
+}
+
+// probeRemotePDFHeader checks the PDF signature with a bounded ranged GET so
+// remote OCR can run without downloading the whole file up front. Servers that
+// ignore Range still stream no more than 1024 bytes before the body is closed.
+func probeRemotePDFHeader(ctx context.Context, rawURL string) error {
+	rawURL = normalizePDFDownloadURL(rawURL)
+	if err := validateURLSecurity(rawURL); err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Range", "bytes=0-1023")
+	req.Header.Set("Accept-Encoding", "identity")
+	resp, err := pdfHTTPClient(30 * time.Second).Do(req)
+	if err != nil {
+		return fmt.Errorf("%s: %w", i18n.T("tool.security.pdf_download_failed"), err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		return errors.New(i18n.T("tool.security.pdf_download_failed_http", "Status", resp.StatusCode))
+	}
+	header, err := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	if err != nil {
+		return fmt.Errorf("%s: %w", i18n.T("tool.security.pdf_download_failed"), err)
+	}
+	if !validPDFHeader(header) {
+		return errors.New(i18n.T("tool.pdf.not_pdf"))
+	}
+	return nil
 }
 
 func downloadPDFWithLimit(ctx context.Context, rawURL string, maxBytes int64) (string, func(), error) {
