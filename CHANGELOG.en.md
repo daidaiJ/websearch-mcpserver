@@ -2,6 +2,38 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## v3.11.10 — 2027-01-01 (academic full-text discovery and verified archives)
+
+> This release absorbs community PR [#39](https://github.com/daidaiJ/websearch-mcpserver/pull/39) by [@MattLYT](https://github.com/MattLYT), which adds academic full-text discovery, verified original-PDF archives, and exact-title recovery. On top of it, this hotfix completes the default archive directory, verification-tool preflight, remote PDF header probing with lazy download, capped rate-limit cooldowns, telemetry, and localization. No configuration migration is required; `save_pdf` stores verified originals under `fetchdata/academic/` by default, and standalone deployments need `qpdf` and `poppler-utils`.
+
+### Added
+
+- **Academic full-text discovery and verified archives (PR #39, @MattLYT)**: `academicsearch` gains `fulltext`, `save_pdf`, `mineru_pages`, `author`, and `year`. For a single DOI without `engines`, it queries public sources including OpenAIRE, OSTI, Semantic Scholar, publisher pages, and matching Chinese journal/ChinaXiv routes, and probes up to three candidate headers; without a DOI, it searches OSTI/OpenAIRE by exact title, first author surname and four-digit year. With `save_pdf=true`, it tries up to three HTTPS candidates, verifies PDF structure (`qpdf --check`), page count and identity (`pdftotext`, with `pdftoppm`+Tesseract for scans), then deduplicates by content SHA-256 and saves to `academic/<SHA256>.pdf` under `cleanfetch.file_output_dir`. Only an explicit `mineru_pages` sends selected pages to configured MinerU (up to 20 pages).
+- **Exact-title recovery and result merging (PR #39, @MattLYT)**: page-1 academic results with an exact title match are promoted and ranked first, and when OpenAlex is throttled a selected Crossref source can promote or retrieve exact-title matches. `EnhanceAcademicResults` and `MergePaper` merge metadata and full-text candidate links for the same DOI across providers, and results list candidate full-text links.
+- **Academic cooldown gate (PR #39, @MattLYT)**: Crossref/OpenAlex/arXiv and related academic requests share 429/503 Retry-After and exponential cooldown handling; `UnpaywallFulltext` uses the same gate.
+- **Localization and telemetry**: archive and MinerU status strings are localized in Chinese and English; title discovery and the `metadata_missing` branch now emit tool and provider telemetry events.
+
+### Fixed
+
+- **`save_pdf` default directory works out of the box**: without `searchDumpDir`, it falls back to the `cleanfetch.file_output_dir` default (a `fetchdata/` directory beside the exe) instead of failing with `archive_dir_unconfigured`.
+- **Verification-tool preflight**: `qpdf`/`pdftotext` are checked before downloading, returning `verifier_unavailable` when missing; missing `pdftoppm` or `tesseract` for scans returns `ocr_unavailable`, avoiding wasted downloads.
+- **Lazy remote PDF download in `pdf_parser`**: remote PDFs entering cloud OCR are first probed with `Range: bytes=0-1023` for a 1 KiB PDF header before being submitted remotely, instead of always downloading the whole file; the original is downloaded only for a local crop upload or text fallback, keeping the existing size limits and HEAD/SSRF pre-checks. Non-PDF responses such as HTML login pages fail before parsing, and garbled text reports an OCR hint.
+- **`Retry-After` cap**: oversized server-provided Retry-After values are capped at 5 minutes of cooldown, so a single abnormal response cannot disable a source for hours.
+- **No duplicate request after an exact-title match**: an existing exact-title result is returned directly, so short titles of three words or fewer no longer trigger an extra Crossref `query.title` request.
+- **Academic hot-path allocation cleanup**: `AddFulltext` now validates typical links without allocating and keeps the `net/url` fallback; `MergePaper` / `EnhanceAcademicResults` preallocate merged slices; `archiveFold` reuses the author-separator replacer and adds an ASCII fast path. Local benchmarks: `BenchmarkMergePaper` about 848→359 ns/op (384→160 B/op, 5→2 allocs/op), `BenchmarkArchiveIdentity` about 10.6→6.0 µs/op (2.9→0.53 KiB/op, 23→8 allocs/op).
+- **Docker image includes PDF verification dependencies**: the runtime layer now adds `poppler-utils` alongside `qpdf` (`pdftotext`/`pdftoppm`).
+
+### Changed
+
+- **Docs and locale entries**: Chinese and English `docs/search`, `docs/api`, `docs/configuration`, `docs/pdf-parser` and README now describe the new parameters, archive directory and verification dependencies.
+
+### Upgrade notes
+
+- Standalone binaries and non-official images need `qpdf` and `poppler-utils` installed to use `save_pdf`; scan verification also needs Tesseract. Official Docker images include `qpdf` and `poppler-utils`.
+- Originals saved by `save_pdf=true` live under `cleanfetch.file_output_dir/academic/` (default: `fetchdata/academic/` beside the exe); they are persistent archives and are not removed by temporary fetch-file TTL cleanup.
+- `fulltext` / `save_pdf` accept only a single DOI without `engines`; DOI-free title lookup requires `author`, `year`, and either `fulltext=true` or `save_pdf=true`.
+- While an academic source is in cooldown (including 429/503), requests fail fast with the remaining cooldown time; this is expected.
+
 ## v3.11.9 — 2026-12-25 (zero-key mcphub default, AnySearch extract, MCP tool surface and extension points)
 
 > This release moves the zero-key default path to the `mcphub` hosted-MCP cascade, adds a unified tool response budget and a `project` parameter switch, adopts new AnySearch fields and `/v1/extract` fetching, and opens two extension points for custom MCP upstreams and primary search providers. It also adds an official go-sdk contract suite and an Inspector smoke script; `go-webfetch` moves to v0.4.0 with defuddle noise-cleaning rules. Existing configs need no migration; see Upgrade notes for the default-mode and output-budget changes.

@@ -2,6 +2,38 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## v3.11.10 — 2027-01-01（学术全文发现与核验归档）
+
+> 本版吸收社区贡献 PR [#39](https://github.com/daidaiJ/websearch-mcpserver/pull/39)（作者 [@MattLYT](https://github.com/MattLYT)）的学术全文发现、原始文件核验归档与题名精确恢复功能，并在其基础上补齐默认归档目录、核验工具预检、远端 PDF 懒下载、限流封顶、遥测与国际化等收尾修复。无配置迁移要求；`save_pdf` 默认把核验原件保存到 `fetchdata/academic/`，独立部署需安装 `qpdf` 与 `poppler-utils`。
+
+### 新增
+
+- **学术全文发现与核验归档（PR #39，@MattLYT）**：`academicsearch` 新增 `fulltext`、`save_pdf`、`mineru_pages`、`author`、`year` 参数。单 DOI 且不指定 `engines` 时可补查 OpenAIRE、OSTI、Semantic Scholar、出版页、国内期刊/ChinaXiv 等公开来源，并最多探测三个候选文件头；无 DOI 时按完整题名、第一作者姓氏和四位年份在 OSTI/OpenAIRE 精确检索。`save_pdf=true` 依次尝试最多三个 HTTPS 候选，通过 PDF 结构（`qpdf --check`）、页数与身份校验（`pdftotext`，扫描件回退 `pdftoppm`+Tesseract）后按内容 SHA-256 去重保存到 `cleanfetch.file_output_dir` 下的 `academic/<SHA256>.pdf`。仅显式 `mineru_pages` 时把指定页提交已配置的 MinerU（最多 20 页）。
+- **题名精确恢复与结果合并（PR #39，@MattLYT）**：学术搜索第 1 页出现精确题名时优先保留并排序，OpenAlex 限流时可由已选 Crossref 提升或补查精确题名；`EnhanceAcademicResults` 与 `MergePaper` 合并同一 DOI 的多来源元数据与全文候选链接，结果附候选全文链接。
+- **学术来源冷却门（PR #39，@MattLYT）**：Crossref/OpenAlex/arXiv 等学术请求统一按 429/503 Retry-After 与指数退避冷却，`UnpaywallFulltext` 纳入同一门控。
+- **本地化与遥测**：归档/MinerU 状态文案中英文化；题名检索与 `metadata_missing` 分支补齐工具与 provider 遥测事件。
+
+### 修复
+
+- **`save_pdf` 默认目录可用**：未配置 `searchDumpDir` 时回退到 `cleanfetch.file_output_dir` 默认值（exe 同目录 `fetchdata/`），不再直接报 `archive_dir_unconfigured`。
+- **核验工具预检**：下载原件前检查 `qpdf`/`pdftotext`，缺失返回 `verifier_unavailable`；扫描件缺少 `pdftoppm` 或 `tesseract` 返回 `ocr_unavailable`，避免无效下载。
+- **`pdf_parser` 远端 PDF 懒下载**：远端 PDF 走云端 OCR 前仅用 `Range: bytes=0-1023` 探测 1 KiB PDF 文件头，确认后才提交远端解析，不再无条件整包下载；仅在需要本地裁切上传或文本回退时下载原件，并保留原有大小上限与 HEAD/SSRF 预检。HTML 登录页等非 PDF 响应在解析前报错，低质量文本提示改用 OCR。
+- **`Retry-After` 封顶**：来源返回的超长 Retry-After 最长按 5 分钟冷却，避免单个异常响应让来源长时间不可用。
+- **精确题名命中不再重复请求**：已存在精确题名结果时直接返回，≤3 词短题名不再补发 Crossref `query.title` 请求。
+- **学术热路径分配优化**：`AddFulltext` 对常规链接走无分配快速校验并保留 `net/url` 回退，`MergePaper` / `EnhanceAcademicResults` 预分配合并切片；`archiveFold` 复用作者分隔替换器并增加纯 ASCII 快速路径。本地基准 `BenchmarkMergePaper` 约 848→359 ns/op（384→160 B/op、5→2 allocs/op），`BenchmarkArchiveIdentity` 约 10.6→6.0 µs/op（2.9→0.53 KiB/op、23→8 allocs/op）。
+- **Docker 镜像补齐 PDF 核验依赖**：运行层除 `qpdf` 外加入 `poppler-utils`（`pdftotext`/`pdftoppm`）。
+
+### 变更
+
+- **文档与词条**：同步中英文 `docs/search`、`docs/api`、`docs/configuration`、`docs/pdf-parser` 与 README，补充新参数、归档目录与核验依赖说明。
+
+### 升级注意
+
+- 独立二进制/非官方镜像部署使用 `save_pdf` 需自行安装 `qpdf` 与 `poppler-utils`；扫描件核验另需 Tesseract。官方 Docker 镜像已包含 `qpdf` 与 `poppler-utils`。
+- `save_pdf=true` 的核验原件保存在 `cleanfetch.file_output_dir/academic/`（默认 exe 同目录 `fetchdata/academic/`），属于持久归档，不随临时抓取文件 TTL 清理。
+- `fulltext` / `save_pdf` 仅接受单个 DOI 且不能同时指定 `engines`；无 DOI 题名检索需同时提供 `author`、`year` 与 `fulltext=true` 或 `save_pdf=true`。
+- 学术来源冷却期间（含 429/503）请求会快速失败并提示冷却剩余时间，属预期行为。
+
 ## v3.11.9 — 2026-12-25（零 Key 默认 mcphub、AnySearch 抽取、MCP 工具面与扩展点）
 
 > 本版把零 Key 默认路径切到 `mcphub` 托管 MCP 级联，补齐统一工具响应预算与 `project` 参数开关，接入 AnySearch 新字段与 `/v1/extract` 抓取，并开放自定义 MCP 上游与主搜索 Provider 两个扩展点。新增官方 go-sdk 契约测试套件与 Inspector 冒烟脚本；`go-webfetch` 升级到 v0.4.0 吸收 defuddle 噪声清洗规则。现有配置无需迁移；默认模式与输出上限变化见升级注意。

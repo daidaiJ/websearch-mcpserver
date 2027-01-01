@@ -431,7 +431,7 @@ cleanfetch:
   auto_proxy: true          # 原生 cleanfetch/PDF 抓取自动跟随全局代理（含系统代理检测），默认 true；false = 强制直连
   max_retries: 1            # 最大重试次数（上游对 429/502/503 与传输错误重试），默认 1
 
-`file_output_dir` 下的网页/PDF 文件由 go-webfetch 独占创建，文件名含时间、标题与 URL hash；同秒同标题的并发批量抓取会得到不同文件，`result_ref` 各自独立，互不覆盖。
+`file_output_dir` 下的网页/PDF 文件由 go-webfetch 独占创建，文件名含时间、标题与 URL hash；同秒同标题的并发批量抓取会得到不同文件，`result_ref` 各自独立，互不覆盖。`academicsearch(save_pdf=true)` 核验保存的原件落在此目录的 `academic/<SHA256>.pdf`（默认 exe 同目录 `fetchdata/academic/`），属于持久归档，不随临时抓取文件 TTL 清理。
 
 # 站点特判抓取的 no-proxy 黑名单（默认空；命中后 fetch_top_n 只保留摘要）
 sitefetch:

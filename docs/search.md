@@ -376,9 +376,9 @@ mcp_hub:
 
 ### `academicsearch` — 学术论文检索
 
-使用 `academicsearch(query="10.2221/jcsj.43.543", save_pdf=true)` 可在服务器配置的文件目录下创建 `academic/<SHA256>.pdf`。按 DOI 元数据补查题名、第一作者和年份。没有 DOI 时传完整题名、`author`（第一作者姓氏）、`year`（四位字符串）及 `fulltext=true` 或 `save_pdf=true`，在 OSTI 和 OpenAIRE 按题名查找。跨库补查可能发送公开题名。保存时依次尝试最多三个 HTTPS 文件地址，首个通过结构、页数及身份校验的原件按哈希去重。不写入文献库。普通下载沿用网页设置，启用远程 PDF 提供商时额外的 PDF 额度最多 32 MiB。已安装 qpdf、pdftotext 时可核验文字 PDF，扫描件另需 pdftoppm 和 Tesseract。版本标记 unknown 表示证据不足。只有显式增加 `mineru_pages="1,3-4"` 才会将已核验文件的指定页交给已配置的 MinerU，最多 20 页。返回 pending 时按任务号续取。
+使用 `academicsearch(query="10.2221/jcsj.43.543", save_pdf=true)` 可在 `cleanfetch.file_output_dir`（默认 exe 同目录 `fetchdata/`）下的 `academic/<SHA256>.pdf` 核验保存原件；该归档独立于临时抓取文件，不随 TTL 清理。按 DOI 元数据补查题名、第一作者和年份。没有 DOI 时传完整题名、`author`（第一作者姓氏）、`year`（四位字符串）及 `fulltext=true` 或 `save_pdf=true`，在 OSTI 和 OpenAIRE 按题名查找。跨库补查可能发送公开题名。保存前先检查本机核验工具：缺少 qpdf 或 pdftotext 时在下载前返回 `verifier_unavailable`。随后依次尝试最多三个 HTTPS 文件地址，首个通过结构、页数及身份校验的原件按哈希去重。不写入文献库。普通下载沿用网页设置，启用远程 PDF 提供商时额外的 PDF 额度最多 32 MiB。扫描件核验另需 pdftoppm 和 Tesseract，缺失时返回 `ocr_unavailable`；版本标记 unknown 表示证据不足。只有显式增加 `mineru_pages="1,3-4"` 才会将已核验文件的指定页交给已配置的 MinerU，最多 20 页。返回 pending 时按任务号续取。
 
-来源遇到 HTTP 429 或 503 后按 Retry-After 或指数退避冷却。OpenAlex 限流时，第一页可从已选的 Crossref 提升或补查精确题名。
+来源遇到 HTTP 429 或 503 后按 Retry-After 或指数退避冷却；服务端返回的 Retry-After 最长按 5 分钟计，Unpaywall 也走同一冷却机制。OpenAlex 限流时，第一页可从已选的 Crossref 提升或补查精确题名；已有精确题名命中时不再额外请求。
 
 对单篇 DOI 可调用 `academicsearch(query="10.2221/jcsj.43.543", fulltext=true)`。省略 `engines`，按需将 DOI 发往 OpenAIRE、OSTI、Semantic Scholar、DOI 出版页及匹配的国内期刊或 ChinaXiv，最多补查一条仓储页。对排序靠前的最多三个 HTTPS PDF 或全文候选探测文件头。仅 `pdf_header` 表示收到 PDF 签名，`landing` 为详情页，`tdm` 为文本挖掘接口，`unchecked` 表示未探测。用 `pdf_parser` 复核正文。普通检索只显示已有来源提供的候选。
 
@@ -388,6 +388,11 @@ mcp_hub:
 | `engines` | []string | ❌ | 引擎子集：`arxiv` `crossref` `openalex` `pubmed` `europepmc` `dblp` `doaj` `semantic_scholar` `google_scholar` |
 | `time_range` | string | ❌ | `year` / `month` / `week` / `day` |
 | `page` | int | ❌ | 页码，默认 1 |
+| `fulltext` | bool | ❌ | 仅单个 DOI 且不指定 `engines`：补查公开来源并探测候选 PDF 文件头 |
+| `save_pdf` | bool | ❌ | 仅单个 DOI：下载并核验公开原件，保存到 `cleanfetch.file_output_dir` 下的 `academic/<SHA256>.pdf`，按内容哈希去重 |
+| `mineru_pages` | string | ❌ | 需 `save_pdf=true`；核验通过后仅将指定页（如 `1,3-4`，最多 20 页）上传已配置的 MinerU，省略不上传 |
+| `author` | string | ❌ | 无 DOI 题名补查的第一作者姓氏，须与 `year` 同用 |
+| `year` | string | ❌ | 无 DOI 题名补查的四位发表年，须与 `author` 同用；题名查询须同时提供 `fulltext=true` 或 `save_pdf=true` |
 
 带 `time_range` 时各学术引擎走官方语法（v3.4.0 已对齐，不再把 Crossref / DOAJ / arXiv 打成上游失败）：
 
@@ -437,11 +442,11 @@ StackExchange / Wikipedia / arXiv 同样走站点特判：StackExchange 问题�
 | `wait_seconds` | integer | ❌ | 0-1800 秒，每个 MinerU 任务的等待上限；新任务默认 300，续查默认 0（只查一次） |
 | `output_dir` | string | ❌ | 显式指定本地解析包目录，默认 PDF 旁同名 `.mineru/`；与 `task_ref` 或作为 `path` 的包目录互斥 |
 
-需配置 `pdf_parser.enabled: true`。大文档自动存储到临时文件。远程 URL 走与 `cleanfetch` 相同的 SSRF 预检和 HEAD 预检（含重定向逐跳复查），不会被拼成 `file://`。
+需配置 `pdf_parser.enabled: true`。大文档自动存储到临时文件。远程 URL 走与 `cleanfetch` 相同的 SSRF 预检和 HEAD 预检（含重定向逐跳复查），不会被拼成 `file://`。远程 PDF 走云端 OCR 时先以 `Range: bytes=0-1023` 探测 1 KiB 文件头确认 `%PDF-`，不预先整包下载；仅当需要本地裁切上传或文本回退时才下载原件。响应文件头不是 PDF（例如 HTML 登录页）时在解析前报错停止；本地抽出文本乱码过多时提示改用 OCR。
 
 **MinerU 等待与续查**：轮询间隔从 2 秒逐步拉长，最多 30 秒；有 progress token 时推送状态与已知页进度。等待上限耗尽只表示本次停止等待，不代表 MinerU 失败。文本回退同时保留最后状态及 `task_ref`；需要精准结果时调用 `{"task_ref":"standard:<返回的任务ID>"}`，仍处理中则返回状态而非正文，完成后取回原任务结果，不重新提交 PDF。可明确设置 `wait_seconds:900` 延长等待。上传批次的续查只返回该批，页码沿用裁切后的编号；其他批次仍按原文页码另行请求。未提供页进度时不推算总页数。
 
-远程 PDF 或无 Token 的本地文本提取省略 `pages` 时，请求前 `pdf_parser.max_pages`（默认 20）页。PDF 文本提取会报告已知总页数和截断情况；MinerU 不保证返回原文件总页数。远程 MinerU 精准 API 优先使用 `page_ranges`（单任务页数上限默认 600，对齐 MinerU 官方限制，可用 `pdf_parser.mineru_page_limit` 调整）；MinerU 对原件页数超限或源 URL 被拒会直接拒绝任务，此时服务下载原件，用 qpdf 裁出所需页面并上传子 PDF；主动请求超出单任务上限的页码（需调大 `pdf_parser.max_pages`，默认 20 会先拦下超宽请求）同样走该路径（原件下载上限 200MB，子文件仍须符合 MinerU 的 200MB / 600 页限制）。`pdf_parser.mineru_page_batch_size`（10-200，0=不分批）开启后超出单任务上限的页码会切成多批串行提交，累计页数受 `pdf_parser.mineru_page_budget` 预算约束，预算耗尽返回已解析部分并提示续读页码。分批全程经 MCP progress notification 推送逐批进度（下载原件、每批开始/完成），agent 无需整批盲等。结果会说明原页数与重新编号，并给出完整 ZIP 地址；Markdown 中的 `images/` 相对路径须与 ZIP 中图片一起使用。扫描件 OCR 的 Agent 轻量 API 会先裁出所需页面再上传，单次最多 20 页且子文件最多 10MB；它只提供 Markdown，不能保证相对图片资源可取回。独立运行二进制需安装 qpdf，项目 Docker 镜像已包含。
+远程 PDF 或无 Token 的本地文本提取省略 `pages` 时，请求前 `pdf_parser.max_pages`（默认 20）页。PDF 文本提取会报告已知总页数和截断情况；MinerU 不保证返回原文件总页数。远程 MinerU 精准 API 优先使用 `page_ranges`（单任务页数上限默认 600，对齐 MinerU 官方限制，可用 `pdf_parser.mineru_page_limit` 调整）；MinerU 对原件页数超限或源 URL 被拒会直接拒绝任务，此时服务下载原件，用 qpdf 裁出所需页面并上传子 PDF；主动请求超出单任务上限的页码（需调大 `pdf_parser.max_pages`，默认 20 会先拦下超宽请求）同样走该路径（原件下载上限 200MB，子文件仍须符合 MinerU 的 200MB / 600 页限制）。`pdf_parser.mineru_page_batch_size`（10-200，0=不分批）开启后超出单任务上限的页码会切成多批串行提交，累计页数受 `pdf_parser.mineru_page_budget` 预算约束，预算耗尽返回已解析部分并提示续读页码。分批全程经 MCP progress notification 推送逐批进度（下载原件、每批开始/完成），agent 无需整批盲等。结果会说明原页数与重新编号，并给出完整 ZIP 地址；Markdown 中的 `images/` 相对路径须与 ZIP 中图片一起使用。扫描件 OCR 的 Agent 轻量 API 会先裁出所需页面再上传，单次最多 20 页且子文件最多 10MB；它只提供 Markdown，不能保证相对图片资源可取回。独立运行二进制需安装 qpdf 与 poppler-utils（`pdftotext`），项目 Docker 镜像已包含；扫描件 OCR 还需 Tesseract。
 
 **LlamaParse 供应商**：配置 `pdf_parser.llamaparse.token` 后，本地扫描件与远程 PDF 按 `pdf_parser.ocr_providers` 顺序参与。默认 `mineru → llamaparse`；把 `llamaparse` 放第一可优先使用 CE 档（默认 3 credits/页，免费档 10,000 credits/月）。用户可用 `llamaparse.monthly_credits` 自设月度上限（0 或负数 = 不限制），账本按 UTC 自然月落盘；额度耗尽的供应商在发请求前跳过。Key 获取：登录 https://cloud.llamaindex.ai/ → 左侧 API Key → Generate New Key → 命名并 Create new key。错误会区分上游 402 额度不足、429 限流（带 Retry-After）、413 文件体积、上传超时/连接重置、任务受理后处理超时；429/5xx/超时会有 30–60 秒短期冷却，冷却期内自动尝试下一家。
 

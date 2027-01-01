@@ -66,6 +66,8 @@ Fallback chain, proxy detection, and embedding details: [docs/architecture.en.md
 
 Five retrieval tools feed into each other. Saved long search, webpage and PDF bodies are read through `cleanfetch` without client access to container files. Start at `offset=0`, then follow `next_offset` until `eof=true`.
 
+For a single DOI, `academicsearch` can run [fulltext discovery](docs/search.en.md#academicsearch--academic-paper-search) across public sources and probe PDF headers. Use `save_pdf=true` to verify and archive the original, or search by title, first author surname and year.
+
 <p align="center">
   <img src="docs/images/toolchain.png" alt="smartsearch → academicsearch → cleanfetch → pdf_parser toolchain, plus file_search for local files" width="900">
 </p>

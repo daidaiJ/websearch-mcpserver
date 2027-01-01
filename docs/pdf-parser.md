@@ -26,6 +26,8 @@
 
 本地文本库与 PDFium 都读不到文本时，`pdf_parser` 按 `pdf_parser.ocr_providers` 顺序尝试云端 OCR；远程 PDF URL 也走同一条链。默认 `mineru → llamaparse`，只启用已配置的供应商；本月额度耗尽的供应商在发请求前跳过。
 
+远程 PDF URL 走云端 OCR 时，先以 `Range: bytes=0-1023` 探测 1 KiB 文件头确认 `%PDF-`（忽略 UTF-8 BOM 与前导空白），不预先整包下载；只有云端 OCR 需要本地裁切上传或文本回退时才下载原件。HTML 登录页等响应在解析前即以「缺少 PDF 文件头」报错；本地抽取文本出现大量替换字符时也会提示改用 OCR。`academicsearch(save_pdf=true)` 的本地核验依赖 `qpdf`、`pdftotext`，扫描件另需 `pdftoppm` 与 `tesseract`；官方 Docker 镜像已安装 `qpdf` 与 `poppler-utils`。
+
 三个 golden case 的质量结论（25 个关键事实/结构点，详见 [`pdf-parser-providers.md`](pdf-parser-providers.md)）：
 
 | 样本 | 推荐档位 | 说明 |

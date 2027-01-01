@@ -145,6 +145,7 @@ pkg/
 | 国际化（i18n，2026-10-25 治理） | `language: auto|zh|en` 覆盖日志 / MCP 工具描述与参数 Schema / 控制中心 / 工具返回内容四面（八域）；文案住 `pkg/i18n/locales/<域>.<语言>.json`，go-i18n + x/text 运行时，审计测试 `pkg/i18n/catalog_test.go` 双向比对代码引用与目录条目 | 新增文案只动 JSON + 用 key，勿在调用点写裸字符串；MCP 描述注册时固化、改语言需重启；HTTP 面按 `Accept-Language` 每请求协商；工具返回内容只治理本服务自产文案（外部内容与 `format_md.go` 骨架不动）；改错误文案必须同步核对三处关键词判类 |
 | GitHub（2026-10-24 接入） | `api.github.com` 国内直连可达无需代理；匿名 search 10/min、core 60/h，PAT 提额 search 30/min、core 5000/h（官方 docs 核对）；github.com HTML 是 JS 渲染抓不到，搜索与 cleanfetch 仓库/blob 特判均优先走 REST API（`blob` 走 contents API 取原文——raw.githubusercontent CDN 国内无代理不可达，勿改回），API 失败自动回退（搜索回 Bing `site:github.com`，抓取回 webfetch → Jina 链）；code search 要求认证不做 | 已注册（`github.enabled`，默认关闭；`github.api_key`/`token_list` 配 PAT，env `GITHUB_TOKEN`）；限流冷却取 Retry-After / x-ratelimit-reset；EngineAdapters.GitHub 收接口类型（typed-nil 陷阱见 InitGithubEngine 注释） |
 | Reddit（2026-10-24 评审后整线放弃） | 浏览器 UA 全拦（HTML/.json/api 均 403），`.rss` 用脚本 UA 可达但 PullPush 被 Cloudflare 挡死；官方 2026-09-30 公告：新公共 API 申请 2026-10-31 截止、RSS 2026-11-13 全线停、未注册 app 2027-01-12 移除、公共 Data API 2027-03 终止 | 两条候选通道（OAuth script app / RSS 兜底）均在死线上，收益期 < 5 个月，不立项；OAuth 调研结论留档 docs/optimization-roadmap.md N7，上游重开（Devvit/普适免费档）再议 |
+| 学术全文发现与核验归档（v3.11.10，吸收 PR #39 / @MattLYT） | `academicsearch` 新增 `fulltext` / `save_pdf` / `mineru_pages` / `author` / `year`：单 DOI 无 `engines` 补查 OpenAIRE/OSTI/S2/出版页/CN 期刊与 ChinaXiv，最多探测 3 个候选 PDF 文件头；无 DOI 按完整题名+第一作者姓氏+四位年查 OSTI/OpenAIRE；`save_pdf` 先预检 `qpdf`/`pdftotext`（缺失 `verifier_unavailable`，扫描件另需 `pdftoppm`+Tesseract，缺失 `ocr_unavailable`），再按结构/页数/身份核验并按 SHA-256 存到 `cleanfetch.file_output_dir/academic/`（默认 `fetchdata/academic/`，不随 TTL 清理）；学术来源 429/503 冷却门覆盖 Unpaywall，Retry-After 封顶 5 分钟；`pdf_parser` 远端云端 OCR 先 1 KiB Range 探针再懒下载 | `save_pdf` 默认目录为持久归档，勿并入临时清理；独立部署需装 `qpdf`+`poppler-utils`（官方 Docker 已含）；`fulltext`/`save_pdf` 仅接受单 DOI 且不能带 `engines`；`RecoverExactTitle` 命中精确题名即返回，勿恢复短题名补发请求 |
 
 ---
 
@@ -205,14 +206,15 @@ docker build -t websearch-mcpserver .
 2. **预览版只发预览 tag**：tag 形如 `vX.Y.Z-preview.N`，release.yml 检测 `-preview` 自动 `--prerelease` 并跳过 GHCR；不进 CHANGELOG 正式版本区（记 Unreleased/预览段），不打 `-registry` tag、不进 MCP Registry。
 3. **外部贡献吸收必须显式署名**（开源尊重，硬规则）：压缩聚合不能丢失作者归属——author 字段 + GitHub noreply 邮箱保证提交在 GitHub 上关联到贡献者账号与头像；相关 commit message 追加 `Credit: 来自 PR #N（作者 @handle）…` 标注来源；CHANGELOG（中英）与预览版 release notes 中必须致谢贡献者并列明其贡献范围。
 
-## 当前状态与活跃待办（2026-12-25）
+## 当前状态与活跃待办（2027-01-01）
 
 > 已完成任务的详细交接已归档到 `.handoff/archive/agents-md-handoff-snapshot-2026-11-16.md`（不入库）；各专题证据保留在 `.handoff/<topic>.md`。
 
 ### 当前版本与未发布改动
 
-- 最新正式发布：`v3.11.9`（零 Key 默认 mcphub、AnySearch 新字段与 `/v1/extract` 接入 cleanfetch、非 smartsearch 工具统一 32 KiB 响应预算与 `result_ref` 落盘、`mcp_project_param` 开关、MCP 上游/主搜索 Provider 扩展点、go-sdk 契约测试与 Inspector 冒烟、go-webfetch v0.4.0 噪声清洗）。
-- 上一版：`v3.11.8` cleanfetch 批量落盘独占创建与 PDF 标记修复；`v3.11.7` 进度推送与抓取等待解耦；`v3.11.6` / `v3.11.5` fetch 墙钟边界与单 URL 整链预算。
+- 最新正式发布：`v3.11.10` 热修（吸收 PR #39 / @MattLYT 的学术全文发现、核验归档与题名精确恢复，并补齐默认归档目录、核验工具预检、远端 PDF 懒下载探针、Retry-After 封顶、遥测与 i18n；官方 Docker 加入 `poppler-utils`）。
+- 上一版：`v3.11.9` 零 Key 默认 mcphub、AnySearch 新字段与 `/v1/extract` 接入 cleanfetch、非 smartsearch 工具统一 32 KiB 响应预算与 `result_ref` 落盘、`mcp_project_param` 开关、MCP 上游/主搜索 Provider 扩展点、go-sdk 契约测试与 Inspector 冒烟、go-webfetch v0.4.0 噪声清洗；`v3.11.8` cleanfetch 批量落盘独占创建与 PDF 标记修复；`v3.11.7` 进度推送与抓取等待解耦；`v3.11.6` / `v3.11.5` fetch 墙钟边界与单 URL 整链预算。
+- **v3.11.10 变更提醒**：`academicsearch` 新增 `fulltext`/`save_pdf`/`mineru_pages`/`author`/`year`（`save_pdf` 仅单 DOI，归档落 `cleanfetch.file_output_dir/academic/`，不随 TTL 清理）；`pdf_parser` 远端云端 OCR 改为先 1 KiB Range 探针再懒下载；学术来源冷却门覆盖 Unpaywall 且 Retry-After 封顶 5 分钟；独立部署需 `qpdf`+`poppler-utils`；`AddFulltext`/`MergePaper`/`archiveFold` 已做分配优化（基准见 CHANGELOG）。
 - **v3.11.9 变更提醒**：内存默认与配置样例的 `mode` 改为 `mcphub`；非 smartsearch 工具文本输出固定 32768 字符上限，超限落盘返回 `result_ref`；`mcp_project_param` 默认启用，显式 `false` 隐藏 `project` 参数并通过 `X-WebSearch-Project` 归属；`go-webfetch v0.4.0` 会改变部分 cleanfetch 正文。
 - **预算到点必须走 `trace.Within`**：MCP SDK 在 context 取消后会同步发送 `notifications/cancelled` 并最多等 5s，直接等被取消的调用栈会把墙钟拖出预算；`Within` 立即返回并记 `budget_<n>s` 边界。
 - **hub fetch 扇出宽度**：`fetchFanout(n) = ceil(n/2)`（3 家 → 2 路），`mcp_hub.fetch_fanout` 覆盖；改默认值先跑 `TestHubFetchFansOutHalfTheProviders` 与 `TestHubFetchTotalTimeout`。
@@ -236,6 +238,7 @@ docker build -t websearch-mcpserver .
 - [ ] `log_level` 与失败留痕真机复验：`error` 下无 info/debug 落盘，并发失败有 `search_failed` / `smartsearch_failed`
 - [ ] v3.11.9 默认 `mcphub` 与统一 32 KiB 输出预算真机回归（长工具输出落盘、`result_ref` 分段读回）
 - [ ] v3.11.9 扩展示例真网验证：`examples/brave-provider`（需 API Key）与 `examples/youcom-hub`（免费 MCP 档）；Inspector CLI 冒烟（`tools/mcp-smoke.sh` 手动 workflow）真实运行
+- [ ] v3.11.10 学术全文发现与核验归档真网回归：单 DOI `fulltext`/`save_pdf`（OpenAIRE/OSTI/S2/出版页/CN 路由、`verifier_unavailable`/`ocr_unavailable`、SHA-256 去重落 `academic/`）、无 DOI 题名检索、限流冷却提示；远端 PDF 1 KiB 探针对 HTML 登录页拦截与懒下载回退
 
 ### 候选 / 未开工
 
@@ -266,6 +269,7 @@ docker build -t websearch-mcpserver .
 | 控制中心与外部 PR（#35/#36/#37） | CHANGELOG v3.11.0；`docs/dashboard.md`、`docs/dashboard-api.md` |
 | 外部 PR 吸收（#30/#31、#33） | `.handoff/eco-absorb-providers.md`；#33 见 CHANGELOG v3.11.0 |
 | GitHub 引擎 / Reddit 调研 | `.handoff/github-reddit-access.md`、`docs/optimization-roadmap.md` N7 |
+| 学术全文发现与核验归档（v3.11.10） | PR [#39](https://github.com/daidaiJ/websearch-mcpserver/pull/39)（@MattLYT）；CHANGELOG v3.11.10；`docs/search.md`、`docs/pdf-parser.md` |
 | 控制中心快捷方式 | `.handoff/shortcut-sync.md` |
 | MCP 工具面、扩展点与契约测试（v3.11.9） | CHANGELOG v3.11.9；`docs/extending.md`、`docs/mcp-testing.md`、`docs/mcphub-custom-upstream-design.md` |
 | 本机环境 / grok CLI | `.handoff/local-env-and-grok-cli.md`（v3.10.2 时期，部署现状以上方运维待办为准） |
