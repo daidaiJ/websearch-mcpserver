@@ -624,6 +624,17 @@ func enrichTopN(ctx context.Context, results []search.SearchResult, n int, fetch
 	// Buffered so a goroutine can finish after the caller has already returned
 	// on the budget deadline. The result is dropped, not blocked on.
 	outcomes := make(chan fetchOutcome, n)
+	// A fetch that unblocks because the budget expired may report its error
+	// before the caller drains outcomes; keep the original snippet in that case.
+	apply := func(res fetchOutcome) {
+		if ctx.Err() != nil && res.err != nil {
+			return
+		}
+		applyFetchOutcome(out, res.index, res.content, res.contentSaved, res.changed)
+		if report != nil && res.changed {
+			report(fetchUpdate{Index: res.index, Result: out[res.index], OK: res.ok, Err: res.err})
+		}
+	}
 	var wg sync.WaitGroup
 	for i := 0; i < n; i++ {
 		u := strings.TrimSpace(out[i].Url)
@@ -690,12 +701,6 @@ func enrichTopN(ctx context.Context, results []search.SearchResult, n int, fetch
 	}
 	done := make(chan struct{})
 	go func() { wg.Wait(); close(done) }()
-	apply := func(res fetchOutcome) {
-		applyFetchOutcome(out, res.index, res.content, res.contentSaved, res.changed)
-		if report != nil && res.changed {
-			report(fetchUpdate{Index: res.index, Result: out[res.index], OK: res.ok, Err: res.err})
-		}
-	}
 	for {
 		select {
 		case res := <-outcomes:
