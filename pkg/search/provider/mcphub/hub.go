@@ -37,7 +37,10 @@ type preset struct {
 	authHeader   string
 	authPrefix   string
 	proxy        ProxyMode
-	searchArgs   func(query string, max int) map[string]any
+	// statelessToolCall 为 true 时，免 Key 调用直接 POST tools/call 跳过握手，
+	// 上游要求会话时回退 go-sdk；仅对实测支持无状态调用的上游开启。
+	statelessToolCall bool
+	searchArgs        func(query string, max int) map[string]any
 	// searchTimeArgs 非空表示该上游支持请求级时间过滤；lookbackDays=0 表示不限。
 	// 当前内置仅 Firecrawl 的 firecrawl_search 暴露 tbs 日期区间，其余三家 MCP 工具
 	// schema 没有时间字段，不能靠猜参数强行发送。
@@ -49,12 +52,13 @@ type preset struct {
 
 var builtinPresets = map[string]preset{
 	"parallel": {
-		url:          "https://search.parallel.ai/mcp",
-		searchTool:   "web_search",
-		fetchTool:    "web_fetch",
-		resultEngine: "parallel_mcp",
-		authHeader:   "Authorization",
-		authPrefix:   "Bearer ",
+		url:               "https://search.parallel.ai/mcp",
+		searchTool:        "web_search",
+		fetchTool:         "web_fetch",
+		resultEngine:      "parallel_mcp",
+		authHeader:        "Authorization",
+		authPrefix:        "Bearer ",
+		statelessToolCall: true,
 		searchArgs: func(query string, _ int) map[string]any {
 			return map[string]any{"objective": query, "search_queries": []string{query}}
 		},
@@ -268,7 +272,8 @@ func emptyFetchError() error {
 	return fmt.Errorf("%w: %s", ErrEmptyResults, i18n.T("provider.mcphub.fetch_empty"))
 }
 
-// callWithKeys 单 server 内按 Key 重试：仅鉴权失败换 Key，超时/连接错误仍交由级联处理。
+// callWithKeys 单 server 内按 Key 重试：鉴权/配额/限流失败按类冷却该 Key 后换下一把，
+// 全部 Key 不可用才返回错误交由 hub 冷却 server；传输/内容错误与 Key 无关，直接上交。
 func (s *server) callWithKeys(ctx context.Context, tool string, args map[string]any, timeout time.Duration) (toolResult, error) {
 	if s.keys == nil {
 		return s.caller.Call(ctx, s, tool, args, timeout, "")
@@ -280,9 +285,9 @@ func (s *server) callWithKeys(ctx context.Context, tool string, args map[string]
 		}
 		key, ok := s.keys.NextUsable()
 		if !ok {
-			// 全部 key 冷却中：不再向已失效的 key 打上游（B8 语义），立即放弃本 server。
+			// 全部 Key 冷却中：不再向已失效的 Key 打上游（B8 语义），立即放弃本 server。
 			if lastErr == nil {
-				lastErr = provider.NoKeyError(s.name)
+				lastErr = s.keys.NoKeyError(s.name)
 			}
 			return toolResult{}, lastErr
 		}
@@ -290,10 +295,20 @@ func (s *server) callWithKeys(ctx context.Context, tool string, args map[string]
 		if err == nil {
 			return res, nil
 		}
-		if admission.IsDiagnostic(ctx) || (!isAuthError(err) && !isQuotaError(err)) {
+		if admission.IsDiagnostic(ctx) {
 			return toolResult{}, err
 		}
-		s.keys.MarkInvalid(key)
+		kind, retryAfter := classifyCallError(err)
+		switch kind {
+		case provider.KeyErrorAuth:
+			s.keys.MarkInvalidFor(key, provider.KeyAuthCooldown)
+		case provider.KeyErrorQuota:
+			s.keys.MarkInvalidFor(key, provider.KeyQuotaCooldown)
+		case provider.KeyErrorRateLimit:
+			s.keys.MarkInvalidFor(key, provider.RetryAfterCooldown(retryAfter, provider.KeyRateLimitCooldown))
+		default:
+			return toolResult{}, err
+		}
 		lastErr = err
 		if s.keys.Available() == 0 {
 			return toolResult{}, lastErr
@@ -405,10 +420,15 @@ func (s *backendState) cooldownUntil(fetch bool) time.Time {
 
 func (s *backendState) markCooldown(fetch bool, d time.Duration) {
 	until := time.Now().Add(d).UnixNano()
+	target := &s.searchCooldown
 	if fetch {
-		s.fetchCooldown.Store(until)
-	} else {
-		s.searchCooldown.Store(until)
+		target = &s.fetchCooldown
+	}
+	for {
+		cur := target.Load()
+		if cur >= until || target.CompareAndSwap(cur, until) {
+			return
+		}
 	}
 }
 
@@ -858,9 +878,38 @@ func (h *Hub) handleFailure(st *backendState, fetch bool, err error) {
 	if err == nil {
 		err = emptyResultsError()
 	}
-	if shouldCooldown(err) {
-		st.markCooldown(fetch, h.cooldown)
-		log.InfoT("log.search.provider.mcphub.mcp_hub_failed_cooling_down", "name", st.backend.Name(), "capabilityWord", capabilityWord(fetch), "cooldown", h.cooldown, "err", err)
+	d := h.cooldownForFailure(err)
+	if d <= 0 {
+		return
+	}
+	st.markCooldown(fetch, d)
+	log.InfoT("log.search.provider.mcphub.mcp_hub_failed_cooling_down", "name", st.backend.Name(), "capabilityWord", capabilityWord(fetch), "cooldown", d, "err", err)
+}
+
+// cooldownForFailure 按失败类型决定 server/能力级冷却时长：429 优先 Retry-After
+// （缺失回落 mcp_hub.cooldown_sec），401/403 与配额类长冷却，其余可冷却错误用配置值。
+// 冷却作用域只有 server/能力；Key 级冷却已在 server.callWithKeys 内完成。
+func (h *Hub) cooldownForFailure(err error) time.Duration {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return 0
+	}
+	if errors.Is(err, ErrEmptyResults) || errors.Is(err, provider.ErrNoAvailableKey) {
+		return h.cooldown
+	}
+	switch kind, retryAfter := classifyCallError(err); kind {
+	case provider.KeyErrorAuth:
+		return provider.KeyAuthCooldown
+	case provider.KeyErrorQuota:
+		return provider.KeyQuotaCooldown
+	case provider.KeyErrorRateLimit:
+		return provider.RetryAfterCooldown(retryAfter, h.cooldown)
+	case provider.KeyErrorTransport:
+		return h.cooldown
+	default:
+		if shouldCooldown(err) {
+			return h.cooldown
+		}
+		return 0
 	}
 }
 
@@ -901,7 +950,7 @@ func (h *Hub) candidates(states []*backendState, fetch bool, start int) ([]*back
 		if earliest.IsZero() {
 			return nil, errors.New(i18n.T("provider.mcphub.no_backend_for_capability", "Capability", capabilityWord(fetch)))
 		}
-		return nil, errors.New(i18n.T("provider.mcphub.all_cooling", "Until", earliest.Format("15:04:05")))
+		return nil, errors.New(i18n.T("provider.mcphub.all_cooling", "Capability", capabilityWord(fetch), "Until", earliest.Format("15:04:05")))
 	}
 	return out, nil
 }

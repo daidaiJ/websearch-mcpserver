@@ -824,3 +824,134 @@ func (m *mockEngine) SearchRaw(query string) ([]core.SearchResult, error) {
 func (m *mockEngine) MergeContent(query string, results []core.SearchResult) (string, error) {
 	return "", nil
 }
+
+// ── 无 Key（匿名档）供应商的 provider 级冷却 ─────────────────────────────────
+
+type anonEngine struct {
+	name   string
+	calls  int
+	err    error
+	result []core.SearchResult
+}
+
+func (e *anonEngine) Name() string                        { return e.name }
+func (e *anonEngine) Search(query string) (string, error) { return "", nil }
+func (e *anonEngine) SearchRaw(string) ([]core.SearchResult, error) {
+	e.calls++
+	if e.err != nil {
+		return nil, e.err
+	}
+	return e.result, nil
+}
+func (e *anonEngine) MergeContent(string, []core.SearchResult) (string, error) { return "", nil }
+
+func TestApipool_KeylessProviderCooldownAndRecovery(t *testing.T) {
+	e1 := &anonEngine{name: "anysearch", err: provider.NewKeyError(provider.KeyErrorRateLimit, "", errors.New("429 rate limited"))}
+	e2 := &anonEngine{name: "baidu_web", result: []core.SearchResult{{Title: "ok", Url: "https://example.com", Engine: "baidu_web"}}}
+	ap := NewApipoolSearch("priority",
+		NewApipoolProvider("anysearch", e1, nil).WithAnonymousCooldown(),
+		ApipoolProvider{name: "baidu_web", engine: e2},
+	)
+	ap.rateLimitTTL = 30 * time.Millisecond
+
+	if got, err := ap.SearchRaw("q"); err != nil || len(got) != 1 {
+		t.Fatalf("first search results=%v err=%v", got, err)
+	}
+	if e1.calls != 1 || e2.calls != 1 {
+		t.Fatalf("calls e1=%d e2=%d, want 1/1", e1.calls, e2.calls)
+	}
+	if !ap.state(0).cooled(time.Now()) {
+		t.Fatal("keyless provider should be cooling down after 429")
+	}
+	if _, err := ap.SearchRaw("q"); err != nil {
+		t.Fatal(err)
+	}
+	if e1.calls != 1 {
+		t.Fatalf("cooling keyless provider must be skipped: calls=%d", e1.calls)
+	}
+
+	time.Sleep(60 * time.Millisecond)
+	e1.err = nil
+	e1.result = []core.SearchResult{{Title: "recovered", Url: "https://example.com/r", Engine: "anysearch"}}
+	got, err := ap.SearchRaw("q")
+	if err != nil || len(got) != 1 || got[0].Title != "recovered" {
+		t.Fatalf("recovered keyless provider results=%v err=%v", got, err)
+	}
+	if e1.calls != 2 {
+		t.Fatalf("recovered provider should be called again: calls=%d", e1.calls)
+	}
+	if ap.state(0).cooled(time.Now()) {
+		t.Fatal("successful call must clear provider cooldown")
+	}
+}
+
+func TestApipool_KeylessProviderQuotaAndRetryAfter(t *testing.T) {
+	e1 := &anonEngine{name: "firecrawl", err: provider.NewKeyError(provider.KeyErrorQuota, "", errors.New("402 quota"))}
+	e2 := &anonEngine{name: "baidu_web", result: []core.SearchResult{{Title: "ok", Url: "https://example.com", Engine: "baidu_web"}}}
+	ap := NewApipoolSearch("priority",
+		NewApipoolProvider("firecrawl", e1, nil).WithAnonymousCooldown(),
+		ApipoolProvider{name: "baidu_web", engine: e2},
+	)
+	if _, err := ap.SearchRaw("q"); err != nil {
+		t.Fatal(err)
+	}
+	if left := ap.state(0).remaining(time.Now()); left < 10*time.Minute {
+		t.Fatalf("quota cooldown remaining = %v, want long cooldown", left)
+	}
+	if _, err := ap.SearchRaw("q"); err != nil {
+		t.Fatal(err)
+	}
+	if e1.calls != 1 {
+		t.Fatalf("quota-cooled keyless provider must be skipped: calls=%d", e1.calls)
+	}
+
+	// Keyless rate limit with Retry-After uses the header value (clamped), without
+	// needing a separate fixture for every status mapping.
+	e3 := &anonEngine{name: "youcom", err: (&provider.KeyError{
+		Kind: provider.KeyErrorRateLimit, RetryAfter: 2 * time.Minute, Err: errors.New("429"),
+	})}
+	ap2 := NewApipoolSearch("priority",
+		NewApipoolProvider("youcom", e3, nil).WithAnonymousCooldown(),
+		ApipoolProvider{name: "baidu_web", engine: e2},
+	)
+	if _, err := ap2.SearchRaw("q"); err != nil {
+		t.Fatal(err)
+	}
+	if left := ap2.state(0).remaining(time.Now()); left < time.Minute {
+		t.Fatalf("Retry-After not applied to keyless provider cooldown: remaining=%v", left)
+	}
+}
+
+func TestApipool_KeylessProviderWithoutOptInNoCooldown(t *testing.T) {
+	e1 := &anonEngine{name: "anysearch", err: provider.NewKeyError(provider.KeyErrorRateLimit, "", errors.New("429"))}
+	e2 := &anonEngine{name: "baidu_web", result: []core.SearchResult{{Title: "ok", Url: "https://example.com", Engine: "baidu_web"}}}
+	ap := NewApipoolSearch("priority",
+		ApipoolProvider{name: "anysearch", engine: e1}, // local/self-managed backend: no apipool cooldown
+		ApipoolProvider{name: "baidu_web", engine: e2},
+	)
+	if _, err := ap.SearchRaw("q"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ap.SearchRaw("q"); err != nil {
+		t.Fatal(err)
+	}
+	if e1.calls != 2 {
+		t.Fatalf("opt-out provider should not be cooled by apipool: calls=%d", e1.calls)
+	}
+}
+
+func TestApipool_KeylessPlainRateLimitErrorClassified(t *testing.T) {
+	e1 := &anonEngine{name: "youcom", err: errors.New("HTTP 429 too many requests")}
+	e2 := &anonEngine{name: "baidu_web", result: []core.SearchResult{{Title: "ok", Url: "https://example.com", Engine: "baidu_web"}}}
+	ap := NewApipoolSearch("priority",
+		NewApipoolProvider("youcom", e1, nil).WithAnonymousCooldown(),
+		ApipoolProvider{name: "baidu_web", engine: e2},
+	)
+	ap.rateLimitTTL = 30 * time.Millisecond
+	if _, err := ap.SearchRaw("q"); err != nil {
+		t.Fatal(err)
+	}
+	if !ap.state(0).cooled(time.Now()) {
+		t.Fatal("plain 429 text should still cool the keyless provider")
+	}
+}

@@ -2,6 +2,7 @@ package hybrid
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -133,6 +134,34 @@ func TestHybridSearch_FilterDropsTracked(t *testing.T) {
 	diag := hs.LastDiagnostics()
 	if diag.FilterDrops[core.FilterDropMinScore] != 2 {
 		t.Fatalf("min_score 应丢弃 2 条，实际 %+v", diag.FilterDrops)
+	}
+}
+
+// TestHybridSearch_ContentDedupDiagnostics 增强路径也应把正文近重复丢弃
+// 单独计入 content_dedup，而不是混进 relevance_threshold。
+func TestHybridSearch_ContentDedupDiagnostics(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < 80; i++ {
+		fmt.Fprintf(&b, "term%02d alpha%02d beta%02d ", i%13, (i*7)%97, i)
+	}
+	body := b.String()
+	e := &mockEngine{name: "bing", results: []core.SearchResult{
+		{Title: "original", Url: "https://a.example/1", Content: body, Engine: "bing"},
+		{Title: "mirror", Url: "https://b.example/2", Content: body + " extra", Engine: "bing"},
+		{Title: "unique", Url: "https://c.example/3", Content: strings.Repeat("x", 1) + "completely different words here", Engine: "bing"},
+	}}
+	hs := NewHybridSearch(e)
+	hs.SetEnhance(true, 0.0001)
+	hs.SetContentDedup(true)
+	if _, err := hs.SearchRaw("original mirror"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	diag := hs.LastDiagnostics()
+	if diag.FilterDrops[core.FilterDropContentDup] != 1 {
+		t.Fatalf("content_dedup 应丢弃 1 条，实际 %+v", diag.FilterDrops)
+	}
+	if got := diag.FilterDrops[core.FilterDropEnhance]; got != 0 {
+		t.Fatalf("relevance_threshold 不应包含去重丢弃，实际 %+v", diag.FilterDrops)
 	}
 }
 

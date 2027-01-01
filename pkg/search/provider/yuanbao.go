@@ -193,10 +193,10 @@ func (y *YuanbaoSearchImpl) search(ctx context.Context, query, freshness string)
 		apiErr = resp.Error
 	}
 	if apiErr != nil {
-		return nil, yuanbaoAPIErr(key, status, apiErr.Code, apiErr.Message)
+		return nil, yuanbaoAPIErr(key, status, retryAfterFromResponse(res), apiErr.Code, apiErr.Message)
 	}
 	if status != 200 {
-		return nil, yuanbaoStatusErr(key, status)
+		return nil, yuanbaoStatusErr(key, status, retryAfterFromResponse(res))
 	}
 	if len(resp.Response.Pages) == 0 {
 		if msg := strings.TrimSpace(resp.Response.Msg); msg != "" {
@@ -290,18 +290,18 @@ func lookbackDaysToYuanbaoFreshness(days int) string {
 	return "y" + strconv.Itoa(years)
 }
 
-func yuanbaoAPIErr(key string, status int, code, message string) error {
+func yuanbaoAPIErr(key string, status int, retryAfter time.Duration, code, message string) error {
 	err := errors.New(i18n.T("provider.yuanbao.api_error", "Code", code, "Message", message))
 	if kind, ok := yuanbaoKeyErrorKind(status, code); ok {
-		return NewKeyError(kind, key, err)
+		return NewKeyError(kind, key, err).withRetryAfter(retryAfter)
 	}
 	return err
 }
 
-func yuanbaoStatusErr(key string, status int) error {
+func yuanbaoStatusErr(key string, status int, retryAfter time.Duration) error {
 	err := errors.New(i18n.T("provider.yuanbao.bad_status", "Status", status))
 	if kind, ok := yuanbaoKeyErrorKind(status, ""); ok {
-		return NewKeyError(kind, key, err)
+		return NewKeyError(kind, key, err).withRetryAfter(retryAfter)
 	}
 	return err
 }

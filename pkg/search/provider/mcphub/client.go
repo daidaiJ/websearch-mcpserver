@@ -4,14 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"websearch/pkg/admission"
+	"websearch/pkg/antirobot"
 	"websearch/pkg/client"
 	"websearch/pkg/i18n"
 	"websearch/pkg/redact"
+	"websearch/pkg/search/provider"
 	"websearch/pkg/telemetry"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -20,6 +24,12 @@ import (
 // defaultUserAgent is used when the inbound MCP call has no usable User-Agent
 // (stdio, background work, or a malformed header).
 const defaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+// maxMCPResponseBytes 单次托管 MCP HTTP 响应体上限（与其余上游 API 对齐 10 MB）。
+const maxMCPResponseBytes = 10 << 20
+
+// errResponseTooLarge 响应体超过 maxMCPResponseBytes 时由 limitReadCloser 返回。
+var errResponseTooLarge = errors.New("mcphub: upstream response exceeds 10 MiB limit")
 
 // ErrEmptyResults 后端返回 200 但零结果/空正文的稳定哨兵（errors.Is 判定）。
 // 空结果按失败处理并参与冷却（B11），判定走哨兵而非错误文本关键词。
@@ -41,12 +51,13 @@ type toolCaller interface {
 	Call(ctx context.Context, s *server, tool string, args map[string]any, timeout time.Duration, key string) (toolResult, error)
 }
 
-// headerTransport 为每个请求加 User-Agent 与可选鉴权头。
-// userAgent 为空时回退到内置桌面 UA。
+// headerTransport 为每个请求加 User-Agent 与可选鉴权头，并统一限制响应体大小。
+// userAgent 为空时回退到内置桌面 UA；observe 用于记录上游 HTTP 状态与响应头。
 type headerTransport struct {
 	base      http.RoundTripper
 	headers   map[string]string
 	userAgent string
+	observe   func(*http.Response)
 }
 
 func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -61,13 +72,89 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			clone.Header.Set(k, v)
 		}
 	}
-	return t.base.RoundTrip(clone)
+	resp, err := t.base.RoundTrip(clone)
+	if err != nil {
+		return resp, err
+	}
+	if resp != nil {
+		if t.observe != nil {
+			t.observe(resp)
+		}
+		if resp.Body != nil {
+			resp.Body = &limitReadCloser{r: resp.Body, c: resp.Body, remaining: maxMCPResponseBytes}
+		}
+	}
+	return resp, nil
+}
+
+// limitReadCloser 限制响应体读取上限；超过上限时返回 errResponseTooLarge 而非静默截断。
+type limitReadCloser struct {
+	r         io.Reader
+	c         io.Closer
+	remaining int64
+}
+
+func (l *limitReadCloser) Read(p []byte) (int, error) {
+	if l.remaining <= 0 {
+		var probe [1]byte
+		n, err := l.r.Read(probe[:])
+		if n > 0 {
+			return 0, errResponseTooLarge
+		}
+		return 0, err
+	}
+	if int64(len(p)) > l.remaining {
+		p = p[:l.remaining]
+	}
+	n, err := l.r.Read(p)
+	l.remaining -= int64(n)
+	return n, err
+}
+
+func (l *limitReadCloser) Close() error { return l.c.Close() }
+
+// responseProbe 记录一次调用中最近一次上游 HTTP 响应状态与 Retry-After。
+// 每个调用独立持有，避免并发串扰。
+type responseProbe struct {
+	mu         sync.Mutex
+	status     int
+	retryAfter time.Duration
+}
+
+func (p *responseProbe) record(resp *http.Response) {
+	if p == nil || resp == nil {
+		return
+	}
+	p.mu.Lock()
+	p.status = resp.StatusCode
+	p.retryAfter = antirobot.ParseRetryAfter(resp.Header.Get("Retry-After"))
+	p.mu.Unlock()
+}
+
+func (p *responseProbe) last() (int, time.Duration, bool) {
+	if p == nil {
+		return 0, 0, false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.status == 0 {
+		return 0, 0, false
+	}
+	return p.status, p.retryAfter, true
+}
+
+func (p *responseProbe) statusCode() int {
+	status, _, _ := p.last()
+	return status
 }
 
 type mcpCaller struct {
 	base http.RoundTripper
 }
 
+// Call 调用托管 MCP 工具。免 Key 且预设标记为无状态直连时先尝试单次 tools/call
+// 快路径（跳过 initialize 握手）；上游要求会话时回退 go-sdk 会话流程。
+// 生产路径禁止跟随重定向，响应体限制 10 MB。
 func (c *mcpCaller) Call(ctx context.Context, s *server, tool string, args map[string]any, timeout time.Duration, key string) (toolResult, error) {
 	if timeout > 0 {
 		var cancel context.CancelFunc
@@ -78,14 +165,42 @@ func (c *mcpCaller) Call(ctx context.Context, s *server, tool string, args map[s
 	if key != "" && s.authHeader != "" {
 		headers[s.authHeader] = s.authPrefix + key
 	}
-	httpClient := &http.Client{Transport: &headerTransport{
-		base:      c.base,
-		headers:   headers,
-		userAgent: telemetry.ClientUserAgentFromContext(ctx),
-	}}
+	if s.preset.statelessToolCall && key == "" {
+		probe := &responseProbe{}
+		httpClient := c.newHTTPClient(ctx, headers, probe)
+		res, fallback, err := c.callStateless(ctx, s, httpClient, tool, args)
+		if !fallback {
+			return res, err
+		}
+	}
+	return c.callSession(ctx, s, tool, args, headers)
+}
+
+// newHTTPClient 构造单次调用使用的 HTTP 客户端：不跟随重定向，挂载
+// headerTransport（UA/鉴权/响应体上限）与响应探测；诊断请求沿用诊断客户端。
+func (c *mcpCaller) newHTTPClient(ctx context.Context, headers map[string]string, probe *responseProbe) *http.Client {
+	httpClient := &http.Client{
+		Transport: &headerTransport{
+			base:      c.base,
+			headers:   headers,
+			userAgent: telemetry.ClientUserAgentFromContext(ctx),
+			observe:   probe.record,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	if admission.IsDiagnostic(ctx) {
 		httpClient = client.DiagnosticHTTPClient(httpClient)
 	}
+	return httpClient
+}
+
+// callSession 走 go-sdk 的完整 MCP 会话流程：Connect（initialize +
+// notifications/initialized）后调用 tools/call。
+func (c *mcpCaller) callSession(ctx context.Context, s *server, tool string, args map[string]any, headers map[string]string) (toolResult, error) {
+	probe := &responseProbe{}
+	httpClient := c.newHTTPClient(ctx, headers, probe)
 	mcpClient := mcp.NewClient(&mcp.Implementation{Name: "websearch-mcphub", Version: "1.0"}, nil)
 	session, err := mcpClient.Connect(ctx, &mcp.StreamableClientTransport{
 		Endpoint:             s.url,
@@ -94,20 +209,45 @@ func (c *mcpCaller) Call(ctx context.Context, s *server, tool string, args map[s
 		MaxRetries:           -1,
 	}, nil)
 	if err != nil {
-		return toolResult{}, fmt.Errorf("%s: %s: %w", s.name, i18n.T("provider.mcphub.connect_failed"), err)
+		return toolResult{}, wrapCallError(s.name, i18n.T("provider.mcphub.connect_failed"), err, probe)
 	}
 	defer closeMCPSession(session)
 
 	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
-		return toolResult{}, fmt.Errorf("%s: %s %s: %w", s.name, i18n.T("provider.mcphub.call_failed"), tool, err)
+		return toolResult{}, wrapCallError(s.name, fmt.Sprintf("%s %s", i18n.T("provider.mcphub.call_failed"), tool), err, probe)
 	}
 	text := contentText(res.Content)
 	if res.IsError {
-		return toolResult{}, fmt.Errorf("%s: %s %s: %s", s.name, tool, i18n.T("provider.mcphub.returned_error"), truncateErr(text))
+		return toolResult{}, newCallFailure(provider.KeyErrorContent, probe.statusCode(), 0,
+			fmt.Errorf("%s: %s %s: %s", s.name, tool, i18n.T("provider.mcphub.returned_error"), truncateErr(text)))
 	}
-	structured, _ := res.StructuredContent.(map[string]any)
-	return toolResult{Structured: structured, Text: text}, nil
+	structured := decodeStructuredValue(res.StructuredContent)
+	return normalizeToolResult(toolResult{Structured: structured, Text: text}), nil
+}
+
+// wrapCallError 把 go-sdk/会话层错误整理为带状态码与分类的 typed error。
+func wrapCallError(name, prefix string, err error, probe *responseProbe) error {
+	msg := fmt.Errorf("%s: %s: %w", name, prefix, err)
+	kind := provider.KeyErrorContent
+	var status int
+	var retryAfter time.Duration
+	if probe != nil {
+		if st, ra, ok := probe.last(); ok {
+			status, retryAfter = st, ra
+			if st < 200 || st >= 300 {
+				kind = statusFailureKind(st)
+			}
+		}
+	}
+	if kind == provider.KeyErrorContent {
+		kind = classifyErrorText(err)
+	}
+	if errors.Is(err, context.Canceled) {
+		kind = provider.KeyErrorContent
+		retryAfter = 0
+	}
+	return newCallFailure(kind, status, retryAfter, msg)
 }
 
 // sessionCloseGrace bounds transport teardown. A canceled request can leave
@@ -168,7 +308,7 @@ func shouldCooldown(err error) bool {
 		"timeout", "timed out", "deadline exceeded", "connection", "connect:", "no such host",
 		"eof", "tls", "429", "too many requests", "rate limit", "401", "403", "unauthorized",
 		"forbidden", "502", "503", "504", "server closed",
-		"402", "payment required", "insufficient", "keyless access is unavailable",
+		"402", "432", "433", "payment required", "insufficient", "keyless access is unavailable",
 		"quota", "monthly limit", "monthly cap",
 	} {
 		if strings.Contains(msg, needle) {
@@ -189,13 +329,13 @@ func isAuthError(err error) bool {
 }
 
 // isQuotaError 识别配额耗尽类错误：换同 server 的下一个 Key 重试，
-// 并让该 Key 进入 30 分钟冷却。
+// 并让该 Key 进入冷却。
 func isQuotaError(err error) bool {
 	if err == nil {
 		return false
 	}
 	msg := strings.ToLower(err.Error())
-	for _, needle := range []string{"402", "payment required", "quota", "insufficient", "monthly limit", "monthly cap"} {
+	for _, needle := range []string{"402", "432", "433", "payment required", "quota", "insufficient", "monthly limit", "monthly cap"} {
 		if strings.Contains(msg, needle) {
 			return true
 		}

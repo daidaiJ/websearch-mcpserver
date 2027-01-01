@@ -351,7 +351,7 @@ func BuildApipoolMode(conf config.Config, pools ProviderPools, baiduWeb *adapter
 				providers = append(providers, apipool.NewApipoolProvider("anysearch", newAnysearchSearch(conf, anysearchPool), anysearchPool))
 			} else {
 				// 零 Key 匿名档（P0-2）：无 SK 轮转，失败直接切换下一供应商
-				providers = append(providers, apipool.NewApipoolProvider("anysearch", newAnysearchSearch(conf, nil), nil))
+				providers = append(providers, apipool.NewApipoolProvider("anysearch", newAnysearchSearch(conf, nil), nil).WithAnonymousCooldown())
 			}
 		case "baidu":
 			if baiduPool != nil {
@@ -389,13 +389,13 @@ func BuildApipoolMode(conf config.Config, pools ProviderPools, baiduWeb *adapter
 		case "keenable":
 			// keyed 端点按 credits 计费；pool 为 nil 走 public 免 Key 档（按 IP 限流）
 			keenable := provider.NewKeenableSearch(keenablePool, conf.Keenable.IsLive(), 0)
-			providers = append(providers, apipool.NewApipoolProvider("keenable", keenable, keenablePool))
+			providers = append(providers, apipool.NewApipoolProvider("keenable", keenable, keenablePool).WithAnonymousCooldown())
 		case "firecrawl":
 			// 零 Key 档默认不自动参与 hybrid，但显式写入 apipool.engines 即视为 opt-in
-			providers = append(providers, apipool.NewApipoolProvider("firecrawl", provider.NewFirecrawlSearch(firecrawlPool, conf.Firecrawl.NumResults, conf.Firecrawl.NewsEnabled(), conf.BlackListHost), firecrawlPool))
+			providers = append(providers, apipool.NewApipoolProvider("firecrawl", provider.NewFirecrawlSearch(firecrawlPool, conf.Firecrawl.NumResults, conf.Firecrawl.NewsEnabled(), conf.BlackListHost), firecrawlPool).WithAnonymousCooldown())
 		case "youcom":
 			// 免费 MCP 档同样需显式写入 engines 才启用；无代理时 provider 内快速失败
-			providers = append(providers, apipool.NewApipoolProvider("youcom", newYouComFromConf(youcomPool, conf), youcomPool))
+			providers = append(providers, apipool.NewApipoolProvider("youcom", newYouComFromConf(youcomPool, conf), youcomPool).WithAnonymousCooldown())
 		case "mcphub":
 			// 先占位，等全部供应商装好后再构建：去重需要知道哪些来源已在 apipool 里。
 			insertMCPHubAt = len(providers)
@@ -851,6 +851,8 @@ func applySmartSearchFilters(hs *hybrid.HybridSearchImpl, conf config.Config) {
 	}
 	// MMR 多样性重排（默认启用）
 	hs.SetMMR(sc.MMR)
+	hs.SetContentDedup(sc.ContentDedupEnabled())
+	hs.SetGraceAfterFirst(sc.SuccessGrace())
 	if enhance && sc.MMR.Enabled {
 		log.InfoT("log.search.mode.mmr_diversity_re_ranking_enabled_lambda", "lambda", sc.MMR.Lambda)
 	}

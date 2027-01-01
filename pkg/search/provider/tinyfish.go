@@ -123,7 +123,7 @@ func (t *TinyFishSearchImpl) search(ctx context.Context, query string, lookbackD
 	}
 	if res.StatusCode() != http.StatusOK {
 		err := errors.New(i18n.T("provider.tinyfish.bad_status", "Status", res.StatusCode()))
-		return nil, NewKeyError(keyErrorKindByStatus(res.StatusCode()), key, err)
+		return nil, responseKeyError(key, res, err)
 	}
 	if len(resp.Results) == 0 {
 		return nil, errors.New(i18n.T("provider.tinyfish.empty_content"))
@@ -150,7 +150,7 @@ func (t *TinyFishSearchImpl) search(ctx context.Context, query string, lookbackD
 func (t *TinyFishSearchImpl) Fetch(ctx context.Context, rawURL string, maxChars int) (string, error) {
 	key, ok := t.keys.NextUsable()
 	if !ok {
-		return "", NoKeyError(t.name)
+		return "", t.keys.NoKeyError(t.name)
 	}
 	var resp tinyfishFetchResp
 	res, err := client.Request(ctx).
@@ -165,7 +165,7 @@ func (t *TinyFishSearchImpl) Fetch(ctx context.Context, rawURL string, maxChars 
 	}
 	if res.StatusCode() != http.StatusOK {
 		err := errors.New(i18n.T("provider.tinyfish.fetch_bad_status", "Status", res.StatusCode()))
-		return "", NewKeyError(keyErrorKindByStatus(res.StatusCode()), key, err)
+		return "", responseKeyError(key, res, err)
 	}
 	if len(resp.Results) == 0 {
 		if len(resp.Errors) > 0 {

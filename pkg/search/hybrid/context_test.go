@@ -2,6 +2,7 @@ package hybrid
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 	"websearch/pkg/search/core"
@@ -130,5 +131,55 @@ func TestHybridSearch_LegacyEngineTimeoutFallback(t *testing.T) {
 	}
 	if len(diag.Failures) != 1 || diag.Failures[0].Kind != core.FailureTimeout {
 		t.Fatalf("应按 timeout 归类，实际 %+v", diag.Failures)
+	}
+}
+
+// TestHybridSearch_GraceAfterFirst 首个非空成功结果到达后只再等宽限期，
+// 逾期未返回的引擎按 timeout 进失败清单，不再拖住已返回的结果。
+func TestHybridSearch_GraceAfterFirst(t *testing.T) {
+	fast := &ctxAwareEngine{name: "bing", results: []core.SearchResult{
+		{Title: "ok", Url: "https://example.com/ok", Engine: "bing"},
+	}}
+	slow := &ctxAwareEngine{name: "slow", delay: 5 * time.Second}
+	hs := NewHybridSearch(fast, slow)
+	hs.SetGraceAfterFirst(50 * time.Millisecond)
+
+	started := time.Now()
+	results, diag, err := hs.SearchRawDiagnostics("test")
+	elapsed := time.Since(started)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if elapsed > time.Second {
+		t.Fatalf("宽限等待未生效，耗时 %v", elapsed)
+	}
+	if len(results) != 1 || results[0].Title != "ok" {
+		t.Fatalf("快引擎结果应正常返回，实际 %+v", results)
+	}
+	if len(diag.Failures) != 1 || diag.Failures[0].Engine != "slow" || diag.Failures[0].Kind != core.FailureTimeout {
+		t.Fatalf("宽限到点未返回的引擎应按 timeout 进失败清单，实际 %+v", diag.Failures)
+	}
+	if !strings.Contains(diag.Failures[0].Reason, "grace deadline") {
+		t.Fatalf("失败原因应说明宽限截止，实际 %q", diag.Failures[0].Reason)
+	}
+}
+
+// TestHybridSearch_GraceWaitsForNonEmptySuccess 空结果不算成功，不启动宽限；
+// 真正的成功结果到达前慢引擎仍应正常纳入合并。
+func TestHybridSearch_GraceWaitsForNonEmptySuccess(t *testing.T) {
+	empty := &mockEngine{name: "empty"}
+	slow := &slowMockEngine{name: "slow", delay: 120 * time.Millisecond, results: []core.SearchResult{
+		{Title: "late", Url: "https://example.com/late", Engine: "slow"},
+	}}
+	hs := NewHybridSearch(empty, slow)
+	hs.SetGraceAfterFirst(30 * time.Millisecond)
+	hs.SetEngineTimeout(time.Second)
+
+	results, _, err := hs.SearchRawDiagnostics("test")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(results) != 1 || results[0].Title != "late" {
+		t.Fatalf("空结果不应触发宽限，慢引擎结果应纳入，实际 %+v", results)
 	}
 }

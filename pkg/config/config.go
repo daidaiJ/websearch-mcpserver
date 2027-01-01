@@ -1512,7 +1512,9 @@ type SmartSearchConfig struct {
 	InlineMaxChars     int                          `mapstructure:"inline_max_chars"`        // 渲染响应内联字符上限，超限整体落盘临时文件（0 = 默认 32768，负数 = 禁用落盘）
 	OffTopicGuard      string                       `mapstructure:"off_topic_guard"`         // off-topic 整桶守卫模式：shadow（默认，只记录不丢弃）/ enforce（拦截）/ off
 	EngineTimeoutSec   int                          `mapstructure:"engine_timeout_sec"`      // 单引擎软超时（秒），默认 10；负数 = 只依赖请求 ctx 死线
+	SuccessGraceSec    int                          `mapstructure:"success_grace_sec"`       // 首个非空成功结果后的宽限等待（秒），默认 4；负数 = 关闭（等全部引擎或软超时）
 	FetchTopNBudgetSec int                          `mapstructure:"fetch_top_n_timeout_sec"` // fetch_top_n 正文补抓总预算（秒），默认 20；与父 ctx 取更短者
+	ContentDedup       *bool                        `mapstructure:"content_dedup"`           // 正文近重复过滤（默认 true）
 	MMR                MMRConfig                    `mapstructure:"mmr"`                     // MMR 多样性重排配置
 	Engines            map[string]SmartSearchEngine `mapstructure:"engines"`                 // 按引擎名配置
 }
@@ -1541,6 +1543,9 @@ func (c SmartSearchConfig) OffTopicGuardMode() string {
 // 与 antirobot.Searcher 的默认单引擎预算一致，慢引擎不再拖住整次请求。
 const defaultEngineTimeoutSec = 10
 
+// defaultSuccessGraceSec 首个非空成功结果后的宽限等待缺省值（秒）。
+const defaultSuccessGraceSec = 4
+
 // defaultFetchTopNBudgetSec fetch_top_n 正文补抓总预算缺省值（秒）：
 // 三条 sitefetch 按 6s 串行上界 18s，留 2s 余量。
 const defaultFetchTopNBudgetSec = 20
@@ -1567,6 +1572,19 @@ func (c SmartSearchConfig) EngineTimeout() time.Duration {
 	}
 }
 
+// SuccessGrace 返回首个非空成功结果后的宽限等待：未配置（零值）取默认 4s，
+// 显式负数 = 关闭（等待全部引擎或各自软超时）。
+func (c SmartSearchConfig) SuccessGrace() time.Duration {
+	switch {
+	case c.SuccessGraceSec < 0:
+		return 0
+	case c.SuccessGraceSec == 0:
+		return defaultSuccessGraceSec * time.Second
+	default:
+		return time.Duration(c.SuccessGraceSec) * time.Second
+	}
+}
+
 // defaultInlineMaxChars 渲染响应内联字符上限缺省值（约 32KB）。
 const defaultInlineMaxChars = 32768
 
@@ -1585,6 +1603,11 @@ func (c SmartSearchConfig) InlineMaxCharsOrDefault() (limit int, enabled bool) {
 // PrimarySourceBoostEnabled 数据/统计意图下的官方一手源加分开关，未配置时默认开启。
 func (c SmartSearchConfig) PrimarySourceBoostEnabled() bool {
 	return c.PrimarySourceBoost == nil || *c.PrimarySourceBoost
+}
+
+// ContentDedupEnabled 正文近重复过滤开关，未配置时默认开启。
+func (c SmartSearchConfig) ContentDedupEnabled() bool {
+	return c.ContentDedup == nil || *c.ContentDedup
 }
 
 // MMRConfig MMR（Maximal Marginal Relevance）多样性重排配置。
@@ -2103,6 +2126,10 @@ func decodeMainConfig(v *viper.Viper) (*Config, error) {
 		primarySourceBoost := true // 默认启用数据/统计意图的官方一手源加分
 		conf.SmartSearch.PrimarySourceBoost = &primarySourceBoost
 	}
+	if conf.SmartSearch.ContentDedup == nil {
+		contentDedup := true // 默认启用正文近重复过滤
+		conf.SmartSearch.ContentDedup = &contentDedup
+	}
 	if conf.SmartSearch.RelevanceThreshold <= 0 {
 		conf.SmartSearch.RelevanceThreshold = 0.05 // 默认相关性阀值
 	}
@@ -2126,6 +2153,7 @@ func decodeMainConfig(v *viper.Viper) (*Config, error) {
 func Default() *Config {
 	enhance := true
 	primarySourceBoost := true
+	contentDedup := true
 	conf := &Config{
 		Port:               8338,
 		Host:               "127.0.0.1",
@@ -2161,6 +2189,7 @@ func Default() *Config {
 			ShowMeta:           true,
 			Enhance:            &enhance,
 			PrimarySourceBoost: &primarySourceBoost,
+			ContentDedup:       &contentDedup,
 			RelevanceThreshold: 0.05,
 			MMR: MMRConfig{
 				Enabled: true,

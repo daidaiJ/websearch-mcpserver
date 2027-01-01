@@ -150,7 +150,7 @@ func (t *TavilySearchImpl) search(ctx context.Context, query string) ([]core.Sea
 		return nil, NewKeyError(KeyErrorTransport, key, fmt.Errorf("%s, %w", i18n.T("provider.tavily.call_failed"), err))
 	}
 	if res.StatusCode() != 200 {
-		return nil, NewKeyError(keyErrorKindByStatus(res.StatusCode()), key, errors.New(i18n.T("provider.tavily.bad_status", "Status", res.StatusCode())))
+		return nil, responseKeyError(key, res, errors.New(i18n.T("provider.tavily.bad_status", "Status", res.StatusCode())))
 	}
 	if len(resp.Results) == 0 {
 		return nil, errors.New(i18n.T("provider.tavily.empty_content"))

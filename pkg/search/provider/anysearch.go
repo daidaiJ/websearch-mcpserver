@@ -189,15 +189,15 @@ func (a *AnysearchSearchImpl) search(ctx context.Context, query string) ([]core.
 		if res.StatusCode() == http.StatusPaymentRequired {
 			// 402 body 可能带上游自动生成的凭据，只返回本地化提示，不转发 body。
 			if a.keys == nil {
-				return nil, errors.New(i18n.T("provider.anysearch.quota_exhausted_anon"))
+				return nil, responseKeyErrorKind(KeyErrorQuota, "", res, errors.New(i18n.T("provider.anysearch.quota_exhausted_anon")))
 			}
-			return nil, NewKeyError(KeyErrorQuota, key, errors.New(i18n.T("provider.anysearch.quota_exhausted_key")))
+			return nil, responseKeyErrorKind(KeyErrorQuota, key, res, errors.New(i18n.T("provider.anysearch.quota_exhausted_key")))
 		}
 		msg := appendAnysearchDiagnostics(i18n.T("provider.anysearch.bad_status", "Status", res.StatusCode()), errResp.ErrorCode, firstNonEmpty(errResp.RequestID, res.Header().Get("X-Request-ID")))
 		if a.keys == nil {
-			return nil, errors.New(msg)
+			return nil, responseKeyError("", res, errors.New(msg))
 		}
-		return nil, NewKeyError(keyErrorKindByStatus(res.StatusCode()), key, errors.New(msg))
+		return nil, responseKeyError(key, res, errors.New(msg))
 	}
 	if resp.Code != 0 {
 		err := anysearchEnvelopeError(resp.Code, resp.ErrorCode, resp.RequestID)
@@ -255,7 +255,7 @@ func (a *AnysearchSearchImpl) Fetch(ctx context.Context, rawURL string, maxChars
 		var ok bool
 		key, ok = a.keys.NextUsable()
 		if !ok {
-			return "", NoKeyError(a.name)
+			return "", a.keys.NoKeyError(a.name)
 		}
 		call = call.SetHeader("Authorization", fmt.Sprintf("Bearer %s", key))
 	} else if !a.anonLimiter.Allow() {
@@ -273,16 +273,16 @@ func (a *AnysearchSearchImpl) Fetch(ctx context.Context, rawURL string, maxChars
 	if res.StatusCode() != http.StatusOK {
 		if res.StatusCode() == http.StatusPaymentRequired {
 			if a.keys == nil {
-				return "", errors.New(i18n.T("provider.anysearch.fetch_quota_exhausted_anon"))
+				return "", responseKeyErrorKind(KeyErrorQuota, "", res, errors.New(i18n.T("provider.anysearch.fetch_quota_exhausted_anon")))
 			}
-			return "", NewKeyError(KeyErrorQuota, key, errors.New(i18n.T("provider.anysearch.fetch_quota_exhausted_key")))
+			return "", responseKeyErrorKind(KeyErrorQuota, key, res, errors.New(i18n.T("provider.anysearch.fetch_quota_exhausted_key")))
 		}
 		msg := appendAnysearchDiagnostics(i18n.T("provider.anysearch.fetch_bad_status", "Status", res.StatusCode()), errResp.ErrorCode, firstNonEmpty(errResp.RequestID, res.Header().Get("X-Request-ID")))
 		err := errors.New(msg)
 		if a.keys == nil {
-			return "", err
+			return "", responseKeyError("", res, err)
 		}
-		return "", NewKeyError(keyErrorKindByStatus(res.StatusCode()), key, err)
+		return "", responseKeyError(key, res, err)
 	}
 	if resp.Code != 0 {
 		err := anysearchEnvelopeError(resp.Code, resp.ErrorCode, resp.RequestID)

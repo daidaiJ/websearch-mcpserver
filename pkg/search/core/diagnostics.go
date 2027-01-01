@@ -183,10 +183,11 @@ func (d *SearchDiagnostics) FormatFilterDrops() string {
 // FilterDropMinScore / FilterDropDedup 等为过滤器统计口径的固定命名，
 // hybrid 编排层与 enhance 评分管线共用，供 filter_diagnostics 稳定透出。
 const (
-	FilterDropDedup     = "去重"
-	FilterDropMinScore  = "min_score"
-	FilterDropDomain    = "domain_filter"
-	FilterDropMaxSize   = "engine_max_size"
-	FilterDropGlobalMax = "global_max_size"
-	FilterDropEnhance   = "relevance_threshold"
+	FilterDropDedup      = "去重"
+	FilterDropMinScore   = "min_score"
+	FilterDropDomain     = "domain_filter"
+	FilterDropMaxSize    = "engine_max_size"
+	FilterDropGlobalMax  = "global_max_size"
+	FilterDropEnhance    = "relevance_threshold"
+	FilterDropContentDup = "content_dedup"
 )

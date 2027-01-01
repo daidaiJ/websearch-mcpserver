@@ -156,7 +156,7 @@ func (b *BaiduAISearchImpl) search(ctx context.Context, query string) ([]core.Se
 		return nil, NewKeyError(KeyErrorTransport, key, fmt.Errorf("%s, %w", i18n.T("provider.baidu_ai.call_failed"), err))
 	}
 	if res.StatusCode() != 200 {
-		return nil, NewKeyError(keyErrorKindByStatus(res.StatusCode()), key, errors.New(i18n.T("provider.baidu_ai.bad_status", "Status", res.StatusCode())))
+		return nil, responseKeyError(key, res, errors.New(i18n.T("provider.baidu_ai.bad_status", "Status", res.StatusCode())))
 	}
 	if len(resp.References) == 0 && len(resp.Choices) == 0 {
 		return nil, errors.New(i18n.T("provider.baidu_ai.empty_content"))

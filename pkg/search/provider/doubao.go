@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"websearch/pkg/i18n"
@@ -283,16 +284,16 @@ func (d *DoubaoSearchImpl) searchGlobal(ctx context.Context, query string) ([]co
 
 	status := res.StatusCode()
 	if apiErr := resp.ResponseMetadata.Error; apiErr != nil {
-		return nil, doubaoAPIErr(key, status, apiErr.Code, apiErr.Message)
+		return nil, doubaoAPIErr(key, status, retryAfterFromResponse(res), apiErr.Code, apiErr.Message)
 	}
 	if status != 200 {
-		return nil, doubaoStatusErr(key, status)
+		return nil, doubaoStatusErr(key, status, retryAfterFromResponse(res))
 	}
 	if resp.Result == nil {
 		return nil, errors.New(i18n.T("provider.doubao.empty_body"))
 	}
 	if resp.Result.ErrorCode != 0 {
-		return nil, doubaoAPIErr(key, status, strconv.Itoa(resp.Result.ErrorCode), resp.Result.ErrorMsg)
+		return nil, doubaoAPIErr(key, status, retryAfterFromResponse(res), strconv.Itoa(resp.Result.ErrorCode), resp.Result.ErrorMsg)
 	}
 	if len(resp.Result.Documents) == 0 {
 		return nil, errors.New(i18n.T("provider.doubao.empty_results"))
@@ -356,10 +357,10 @@ func (d *DoubaoSearchImpl) searchCustom(ctx context.Context, query string) ([]co
 		apiErr = resp.ResponseMetadata.Error
 	}
 	if apiErr != nil {
-		return nil, doubaoAPIErr(key, status, apiErr.Code, apiErr.Message)
+		return nil, doubaoAPIErr(key, status, retryAfterFromResponse(res), apiErr.Code, apiErr.Message)
 	}
 	if status != 200 {
-		return nil, doubaoStatusErr(key, status)
+		return nil, doubaoStatusErr(key, status, retryAfterFromResponse(res))
 	}
 
 	rawResults := resp.Result.WebResults
@@ -454,18 +455,18 @@ func doubaoGlobalContent(doc doubaoGlobalDocument) string {
 	return strings.Join(parts, "\n")
 }
 
-func doubaoAPIErr(key string, status int, code, message string) error {
+func doubaoAPIErr(key string, status int, retryAfter time.Duration, code, message string) error {
 	err := errors.New(i18n.T("provider.doubao.api_error", "Code", code, "Message", message))
 	if kind, ok := doubaoKeyErrorKind(status, code); ok {
-		return NewKeyError(kind, key, err)
+		return NewKeyError(kind, key, err).withRetryAfter(retryAfter)
 	}
 	return err
 }
 
-func doubaoStatusErr(key string, status int) error {
+func doubaoStatusErr(key string, status int, retryAfter time.Duration) error {
 	err := errors.New(i18n.T("provider.doubao.bad_status", "Status", status))
 	if kind, ok := doubaoKeyErrorKind(status, ""); ok {
-		return NewKeyError(kind, key, err)
+		return NewKeyError(kind, key, err).withRetryAfter(retryAfter)
 	}
 	return err
 }

@@ -2,8 +2,13 @@ package provider
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+
+	"resty.dev/v3"
 
 	"websearch/pkg/errcode"
 )
@@ -110,5 +115,72 @@ func TestKeyErrorKindByStatus_Quota(t *testing.T) {
 	}
 	if got := NewKeyError(KeyErrorQuota, "k", errors.New("402")); got.ErrorCode() != errcode.RateLimit {
 		t.Fatalf("quota error code = %q, want %q", got.ErrorCode(), errcode.RateLimit)
+	}
+}
+
+func TestKeyErrorKindByStatus_QuotaCodes(t *testing.T) {
+	for _, status := range []int{402, 432, 433} {
+		if got := keyErrorKindByStatus(status); got != KeyErrorQuota {
+			t.Fatalf("status %d = %q, want quota", status, got)
+		}
+	}
+}
+
+func TestRetryAfterCooldown(t *testing.T) {
+	const fallback = 5 * time.Minute
+	cases := []struct {
+		name       string
+		retryAfter time.Duration
+		want       time.Duration
+	}{
+		{"missing falls back", 0, fallback},
+		{"normal respected", 90 * time.Second, 90 * time.Second},
+		{"tiny clamped to 1s", 200 * time.Millisecond, time.Second},
+		{"huge capped at 10m", time.Hour, KeyRateLimitMaxCooldown},
+	}
+	for _, tc := range cases {
+		if got := RetryAfterCooldown(tc.retryAfter, fallback); got != tc.want {
+			t.Errorf("%s: RetryAfterCooldown(%v) = %v, want %v", tc.name, tc.retryAfter, got, tc.want)
+		}
+	}
+}
+
+func TestResponseKeyErrorCarriesRetryAfter(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "90")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	res, err := resty.New().R().Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ke := responseKeyError("sk-1", res, errors.New("429 too many requests"))
+	if ke.Kind != KeyErrorRateLimit || ke.Key != "sk-1" {
+		t.Fatalf("kind=%q key=%q, want rate_limit/sk-1", ke.Kind, ke.Key)
+	}
+	if ke.RetryAfter != 90*time.Second {
+		t.Fatalf("RetryAfter = %v, want 90s", ke.RetryAfter)
+	}
+}
+
+func TestKeyPoolNoKeyErrorUntilAndRecovery(t *testing.T) {
+	pool, err := NewKeyPool([]string{"k1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pool.EarliestRecovery(); got != 0 {
+		t.Fatalf("available pool recovery = %v, want 0", got)
+	}
+	pool.MarkInvalidFor("k1", time.Minute)
+	if got := pool.EarliestRecovery(); got <= 0 || got > time.Minute {
+		t.Fatalf("cooled pool recovery = %v, want (0, 1m]", got)
+	}
+	err = NoKeyErrorUntil("demo", 90*time.Second)
+	if !errors.Is(err, ErrNoAvailableKey) {
+		t.Fatalf("NoKeyErrorUntil must wrap ErrNoAvailableKey: %v", err)
+	}
+	if !strings.Contains(err.Error(), "90") {
+		t.Fatalf("recovery seconds missing from error: %v", err)
 	}
 }

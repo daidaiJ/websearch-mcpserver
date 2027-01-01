@@ -144,14 +144,14 @@ func (f *FirecrawlSearchImpl) search(ctx context.Context, query, timeRange strin
 	if res.StatusCode() != http.StatusOK {
 		if f.keys == nil {
 			if res.StatusCode() == http.StatusPaymentRequired {
-				return nil, errors.New(i18n.T("provider.firecrawl.keyless_quota_exhausted"))
+				return nil, responseKeyErrorKind(KeyErrorQuota, "", res, errors.New(i18n.T("provider.firecrawl.keyless_quota_exhausted")))
 			}
-			return nil, errors.New(i18n.T("provider.firecrawl.bad_status", "Status", res.StatusCode()))
+			return nil, responseKeyError("", res, errors.New(i18n.T("provider.firecrawl.bad_status", "Status", res.StatusCode())))
 		}
 		if res.StatusCode() == http.StatusPaymentRequired {
-			return nil, NewKeyError(KeyErrorQuota, key, errors.New(i18n.T("provider.firecrawl.quota_exhausted")))
+			return nil, responseKeyErrorKind(KeyErrorQuota, key, res, errors.New(i18n.T("provider.firecrawl.quota_exhausted")))
 		}
-		return nil, NewKeyError(keyErrorKindByStatus(res.StatusCode()), key, errors.New(i18n.T("provider.firecrawl.bad_status", "Status", res.StatusCode())))
+		return nil, responseKeyError(key, res, errors.New(i18n.T("provider.firecrawl.bad_status", "Status", res.StatusCode())))
 	}
 	if !resp.Success {
 		err := errors.New(i18n.T("provider.firecrawl.api_error"))

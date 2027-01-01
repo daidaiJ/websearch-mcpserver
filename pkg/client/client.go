@@ -18,8 +18,13 @@ const DefaultTimeout = 30 * time.Second
 // 变量静默劫持；这里显式置空 Proxy，供应商请求不受本机代理环境影响。
 // 需要代理时由 newDefaultClient 按 proxy.api_providers 显式启用。
 // timeout 可注入（测试用 200ms 等短值）。
+// 生产请求不跟随重定向：自定义鉴权头只发往配置的上游；响应体限制 10 MB。
 func New(timeout time.Duration) *resty.Client {
-	return resty.New().SetTimeout(timeout).SetTransport(proxy.NewUpstreamTransport(nil))
+	return resty.New().
+		SetTimeout(timeout).
+		SetTransport(proxy.NewUpstreamTransport(nil)).
+		SetRedirectPolicy(resty.RedirectNoPolicy()).
+		SetResponseBodyLimit(maxUpstreamResponseBytes)
 }
 
 // DefaultClient 全局共享客户端，所有 API 适配器（baidu/tavily/exa/llm 等）使用。
@@ -34,9 +39,15 @@ func newDefaultClient() *resty.Client {
 	if err != nil {
 		return New(DefaultTimeout)
 	}
-	c := resty.New().SetTransport(proxy.NewUpstreamTransport(conf.Proxy.UpstreamResolver()))
+	c := resty.New().
+		SetTransport(proxy.NewUpstreamTransport(conf.Proxy.UpstreamResolver())).
+		SetRedirectPolicy(resty.RedirectNoPolicy()).
+		SetResponseBodyLimit(maxUpstreamResponseBytes)
 	if conf.UpstreamTimeoutSec > 0 {
 		c.SetTimeout(time.Duration(conf.UpstreamTimeoutSec) * time.Second)
 	}
 	return c
 }
+
+// maxUpstreamResponseBytes 单次上游 API 响应体上限（与 mcphub/You.com 对齐）。
+const maxUpstreamResponseBytes = 10 << 20

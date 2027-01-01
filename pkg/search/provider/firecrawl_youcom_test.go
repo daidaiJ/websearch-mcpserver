@@ -3,12 +3,14 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -236,6 +238,64 @@ func TestYouComSearchFreeMCP(t *testing.T) {
 	}
 	if len(results) != 2 || results[1].Content != "h1\n\nh2" {
 		t.Fatalf("results = %+v", results)
+	}
+}
+
+func TestShortenYouComFreeQuery(t *testing.T) {
+	if got := shortenYouComFreeQuery("go generics"); got != "go generics" {
+		t.Fatalf("short query changed: %q", got)
+	}
+
+	words := make([]string, 60)
+	for i := range words {
+		words[i] = fmt.Sprintf("w%02d", i)
+	}
+	got := shortenYouComFreeQuery(strings.Join(words, " "))
+	if n := len(strings.Fields(got)); n != youComFreeMaxWords {
+		t.Fatalf("word cap = %d words, want %d", n, youComFreeMaxWords)
+	}
+
+	// 超过 400 字符且尾部空格在 40 字符内：回到词边界，不保留半个词。
+	spaced := strings.Repeat("a", 380) + " " + strings.Repeat("b", 60)
+	if got := shortenYouComFreeQuery(spaced); got != strings.Repeat("a", 380) {
+		t.Fatalf("word-boundary cut = %q (len %d)", got, len(got))
+	}
+
+	// 尾部 40 字符内没有空格：直接按字符上限截断。
+	tail := strings.Repeat("x", 100) + " " + strings.Repeat("y", 350)
+	if got := shortenYouComFreeQuery(tail); utf8.RuneCountInString(got) != youComFreeMaxChars {
+		t.Fatalf("hard cut runes = %d, want %d", utf8.RuneCountInString(got), youComFreeMaxChars)
+	}
+
+	// 上限按字符（rune）而不是字节计。
+	cn := strings.Repeat("搜", 450)
+	if got := shortenYouComFreeQuery(cn); utf8.RuneCountInString(got) != youComFreeMaxChars {
+		t.Fatalf("CJK cut runes = %d, want %d", utf8.RuneCountInString(got), youComFreeMaxChars)
+	}
+}
+
+func TestYouComSearchFreeMCPShortensLongQuery(t *testing.T) {
+	var got youComFreeArgs
+	server := mcp.NewServer(&mcp.Implementation{Name: "youcom-free-test", Version: "1"}, nil)
+	mcp.AddTool(server, &mcp.Tool{Name: youComFreeMCPTool}, func(_ context.Context, _ *mcp.CallToolRequest, args youComFreeArgs) (*mcp.CallToolResult, any, error) {
+		got = args
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{"results":{"web":[
+			{"url":"https://go.dev/","title":"Go","description":"docs"}
+		]}}`}}}, nil, nil
+	})
+	srv := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
+	t.Cleanup(srv.Close)
+
+	words := make([]string, 60)
+	for i := range words {
+		words[i] = fmt.Sprintf("term%02d", i)
+	}
+	y := NewYouComSearch(nil, 3, nil, YouComOptions{FreeEndpoint: srv.URL, ProxyRequired: false})
+	if _, err := y.SearchRaw(strings.Join(words, " ")); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(strings.Fields(got.Query)); n != youComFreeMaxWords {
+		t.Fatalf("free MCP query words = %d, want %d", n, youComFreeMaxWords)
 	}
 }
 

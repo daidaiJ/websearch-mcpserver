@@ -37,6 +37,7 @@ type Options struct {
 	RareTermsScale     float64 // 稀有词因子的指数：0 = 关闭，1 = 当前行为
 	Threshold          float64 // final score 阈值，<=0 时由 ApplyScoreFloor 取 0.05
 	MaxSize            int     // 截断条数，0 = 不限
+	ContentDedup       bool    // 正文近重复过滤（默认开启，由 DefaultOptions 设置）
 	MMR                config.MMRConfig
 }
 
@@ -51,6 +52,7 @@ func DefaultOptions() Options {
 		RecencyScale:       1,
 		DomainQualityScale: 1,
 		RareTermsScale:     1,
+		ContentDedup:       true,
 	}
 }
 
@@ -131,7 +133,7 @@ func ConsensusBoost(numEngines int) float64 {
 }
 
 // normalizeURLKey 归一化 URL 作为跨引擎去重键，统一委托 core.NormalizeURL
-// （scheme/host 小写、去 fragment、剥离 utm_*/fbclid/gclid/ref/spm 追踪参数、
+// （scheme/host 小写、去 fragment、剥离 utm_* 与点击/分享追踪白名单、保留 ref、
 // 查询参数排序、非根路径去尾斜杠）。旧实现只忽略 scheme/www/尾斜杠但保留
 // 原始查询串（不剥追踪参数、不排序），与 hybrid 的单引擎去重键是两套语义，
 // 现与 hybrid 一致。空 URL 返回空。
@@ -182,6 +184,13 @@ func EnhanceResultsMMR(query string, buckets []core.ScoreBucket, threshold float
 // EnhanceResultsWithOptions 是参数化入口：benchmark 与历史回放通过 Options
 // 覆盖 RRF 常数、Boost 强度、阈值与 MMR，生产路径仍走 EnhanceResultsMMR。
 func EnhanceResultsWithOptions(query string, buckets []core.ScoreBucket, opts Options) []core.SearchResult {
+	results, _ := EnhanceResultsWithOptionsStats(query, buckets, opts)
+	return results
+}
+
+// EnhanceResultsWithOptionsStats 同 EnhanceResultsWithOptions，另返回正文近重复
+// 过滤丢弃条数，供编排层把 content_dedup 与其它过滤分开计数。
+func EnhanceResultsWithOptionsStats(query string, buckets []core.ScoreBucket, opts Options) ([]core.SearchResult, int) {
 	opts = opts.Normalize()
 	hasError := HasErrorToken(query)
 	temporal := HasTemporalIntent(query)
@@ -252,6 +261,12 @@ func EnhanceResultsWithOptions(query string, buckets []core.ScoreBucket, opts Op
 	before := len(scored)
 	scored = ApplyScoreFloor(scored, opts.Threshold)
 
+	// 正文近重复过滤：重复正文不再占用返回名额（阀值过滤之后、MMR 之前）
+	contentDupDropped := 0
+	if opts.ContentDedup {
+		scored, contentDupDropped = ApplyContentDedup(scored)
+	}
+
 	// MMR 多样性重排（阀值过滤之后、maxSize 截断之前）
 	if opts.MMR.Enabled {
 		scored = ApplyMMR(scored, opts.MMR.Lambda, mmrTargetN(opts.MMR, opts.MaxSize, len(scored)))
@@ -262,7 +277,7 @@ func EnhanceResultsWithOptions(query string, buckets []core.ScoreBucket, opts Op
 	}
 
 	log.InfoT("log.search.enhance.wigolo_score_enhancement_intent_error_temporal", "classifyIntent", classifyIntent(query), "hasError", hasError, "temporal", temporal, "enabled", opts.MMR.Enabled, "before", before, "len", len(scored), "len2", len(scored))
-	return scored
+	return scored, contentDupDropped
 }
 
 // mmrTargetN 计算 MMR 的目标条数（纯函数，便于直接断言）：

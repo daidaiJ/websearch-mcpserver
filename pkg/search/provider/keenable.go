@@ -123,9 +123,9 @@ func (k *KeenableSearchImpl) search(ctx context.Context, query string) ([]core.S
 	if res.StatusCode() != http.StatusOK {
 		err := errors.New(i18n.T("provider.keenable.bad_status", "Status", res.StatusCode()))
 		if k.usePublic() {
-			return nil, err
+			return nil, responseKeyError("", res, err)
 		}
-		return nil, NewKeyError(keyErrorKindByStatus(res.StatusCode()), key, err)
+		return nil, responseKeyError(key, res, err)
 	}
 	if len(resp.Results) == 0 {
 		return nil, errors.New(i18n.T("provider.keenable.empty_content"))
@@ -167,7 +167,7 @@ func (k *KeenableSearchImpl) Fetch(ctx context.Context, rawURL string, maxChars 
 	} else {
 		var ok bool
 		if key, ok = k.keys.NextUsable(); !ok {
-			return "", NoKeyError(k.name)
+			return "", k.keys.NoKeyError(k.name)
 		}
 		req.SetHeader("X-API-Key", key)
 	}
@@ -183,9 +183,9 @@ func (k *KeenableSearchImpl) Fetch(ctx context.Context, rawURL string, maxChars 
 	if res.StatusCode() != http.StatusOK {
 		err := errors.New(i18n.T("provider.keenable.fetch_bad_status", "Status", res.StatusCode()))
 		if k.usePublic() {
-			return "", err
+			return "", responseKeyError("", res, err)
 		}
-		return "", NewKeyError(keyErrorKindByStatus(res.StatusCode()), key, err)
+		return "", responseKeyError(key, res, err)
 	}
 	text := strings.TrimSpace(resp.Content)
 	if text == "" {

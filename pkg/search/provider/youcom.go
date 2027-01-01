@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"resty.dev/v3"
 
@@ -112,6 +113,9 @@ func NewYouComSearch(keys *KeyPool, numResults int, excludeDomains []string, opt
 		httpClient: &http.Client{
 			Timeout:   timeout,
 			Transport: proxy.NewUpstreamTransport(opts.ProxyResolver),
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
 		},
 		proxyResolver: opts.ProxyResolver,
 		requireProxy:  opts.ProxyRequired,
@@ -194,7 +198,7 @@ func (y *YouComSearchImpl) searchKeyed(ctx context.Context, query, freshness str
 	if admission.IsDiagnostic(ctx) {
 		httpClient = client.DiagnosticHTTPClient(httpClient)
 	}
-	upstream := resty.NewWithClient(httpClient)
+	upstream := resty.NewWithClient(httpClient).SetResponseBodyLimit(10 << 20)
 	if admission.IsDiagnostic(ctx) {
 		upstream.SetResponseBodyLimit(4 << 20)
 	}
@@ -212,9 +216,9 @@ func (y *YouComSearchImpl) searchKeyed(ctx context.Context, query, freshness str
 	}
 	if res.StatusCode() != http.StatusOK {
 		if res.StatusCode() == http.StatusPaymentRequired {
-			return nil, NewKeyError(KeyErrorQuota, key, errors.New(i18n.T("provider.youcom.quota_exhausted")))
+			return nil, responseKeyErrorKind(KeyErrorQuota, key, res, errors.New(i18n.T("provider.youcom.quota_exhausted")))
 		}
-		return nil, NewKeyError(keyErrorKindByStatus(res.StatusCode()), key, errors.New(i18n.T("provider.youcom.bad_status", "Status", res.StatusCode())))
+		return nil, responseKeyError(key, res, errors.New(i18n.T("provider.youcom.bad_status", "Status", res.StatusCode())))
 	}
 	rows := append(append([]youComResult{}, resp.Results.Web...), resp.Results.News...)
 	return y.toSearchResults(rows)
@@ -238,7 +242,7 @@ func (y *YouComSearchImpl) searchFree(ctx context.Context, query, freshness stri
 	defer func() { _ = session.Close() }()
 
 	args := map[string]any{
-		"query":      query,
+		"query":      shortenYouComFreeQuery(query),
 		"count":      y.numResults,
 		"extraction": "highlights",
 	}
@@ -266,6 +270,39 @@ func (y *YouComSearchImpl) searchFree(ctx context.Context, query, freshness stri
 	}
 	rows := append(append([]youComResult{}, parsed.Results.Web...), parsed.Results.News...)
 	return y.toSearchResults(rows)
+}
+
+// You.com 免费档最多接受 50 个词、400 个字符，超出会被上游拒绝。
+const (
+	youComFreeMaxWords = 50
+	youComFreeMaxChars = 400
+)
+
+// shortenYouComFreeQuery 把超长查询压到免费档上限内；截断时尽量落在词边界，
+// 且只在尾部多出的片段不超过 40 字符时才回收整词。
+func shortenYouComFreeQuery(query string) string {
+	words := strings.Fields(query)
+	if len(words) <= youComFreeMaxWords && utf8.RuneCountInString(query) <= youComFreeMaxChars {
+		return query
+	}
+	if len(words) > youComFreeMaxWords {
+		words = words[:youComFreeMaxWords]
+	}
+	joined := strings.Join(words, " ")
+	cut := []rune(joined)
+	if len(cut) <= youComFreeMaxChars {
+		return joined
+	}
+	cut = cut[:youComFreeMaxChars]
+	for i := len(cut) - 1; i >= 0; i-- {
+		if cut[i] == ' ' {
+			if len(cut)-i <= 40 {
+				return string(cut[:i])
+			}
+			break
+		}
+	}
+	return string(cut)
 }
 
 func (y *YouComSearchImpl) toSearchResults(rows []youComResult) ([]core.SearchResult, error) {

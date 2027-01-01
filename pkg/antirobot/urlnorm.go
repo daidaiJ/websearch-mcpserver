@@ -8,11 +8,33 @@ import (
 
 // trackingParams 去重键剥离的追踪参数白名单：前缀 utm_ 与精确名。
 // 保守取交集：只剥离确定与内容无关的营销参数，宁漏合不误合。
+// ref 不在此列：部分站点用 ?ref= 选择页面内容（如 GitHub 分支/Tag）。
 var trackingParams = map[string]struct{}{
-	"fbclid": {},
-	"gclid":  {},
-	"ref":    {},
-	"spm":    {},
+	"gclid":          {},
+	"gclsrc":         {},
+	"dclid":          {},
+	"gbraid":         {},
+	"wbraid":         {},
+	"gad_source":     {},
+	"gad_campaignid": {},
+	"srsltid":        {},
+	"_ga":            {},
+	"_gl":            {},
+	"fbclid":         {},
+	"igshid":         {},
+	"msclkid":        {},
+	"twclid":         {},
+	"ttclid":         {},
+	"li_fat_id":      {},
+	"yclid":          {},
+	"mc_cid":         {},
+	"mc_eid":         {},
+	"_hsenc":         {},
+	"_hsmi":          {},
+	"spm":            {},
+	"scm":            {},
+	"from_wecom":     {},
+	"wxshare_count":  {},
 }
 
 // NormalizeURL 归一化 URL 作为去重键（与 NormalizeDOI 同层，供各搜索层共用）：

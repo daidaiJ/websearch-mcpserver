@@ -134,11 +134,10 @@ func (b *BaiduSearchImpl) search(ctx context.Context, query string) ([]core.Sear
 	}
 	// 非 200 通常意味着鉴权/配额/参数错误，显式暴露状态码与服务端消息，避免误报为“内容为空”
 	if res.StatusCode() != 200 {
-		kind := keyErrorKindByStatus(res.StatusCode())
 		if rep.Message != "" {
-			return nil, NewKeyError(kind, key, errors.New(i18n.T("provider.baidu.bad_status_msg_code", "Status", res.StatusCode(), "Message", rep.Message, "Code", rep.Code)))
+			return nil, responseKeyError(key, res, errors.New(i18n.T("provider.baidu.bad_status_msg_code", "Status", res.StatusCode(), "Message", rep.Message, "Code", rep.Code)))
 		}
-		return nil, NewKeyError(kind, key, errors.New(i18n.T("provider.baidu.bad_status_body", "Status", res.StatusCode(), "Body", res.String())))
+		return nil, responseKeyError(key, res, errors.New(i18n.T("provider.baidu.bad_status_body", "Status", res.StatusCode(), "Body", res.String())))
 	}
 	if len(rep.References) == 0 {
 		return nil, errors.New(i18n.T("provider.baidu.empty_content"))

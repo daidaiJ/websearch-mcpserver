@@ -30,7 +30,7 @@ func (p *KeyPool) searchKey(ctx context.Context, name, query string) (context.Co
 		if key, ok := p.NextUsable(); ok {
 			return ctx, key, func(bool) {}, nil
 		}
-		return ctx, "", nil, NoKeyError(name)
+		return ctx, "", nil, p.NoKeyError(name)
 	}
 	var skip *quota.SkipError
 	guard := p.searchQuota
@@ -49,7 +49,7 @@ func (p *KeyPool) searchKey(ctx context.Context, name, query string) (context.Co
 		}
 	}
 	if skip == nil {
-		return ctx, "", nil, NoKeyError(name)
+		return ctx, "", nil, p.NoKeyError(name)
 	}
 	p.recordQuotaSkip(ctx, query, skip.Reason)
 	return ctx, "", nil, skip

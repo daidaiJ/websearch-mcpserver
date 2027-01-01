@@ -29,14 +29,24 @@ func searchWithContext(ctx context.Context, engine core.SearchInf, query string)
 // name 为供应商配置名（baidu/tavily/exa/anysearch/doubao），weighted 策略权重匹配用；
 // 为空时回退 engine.Name()。
 type ApipoolProvider struct {
-	name   string
-	engine core.SearchInf
-	pool   *provider.KeyPool
+	name              string
+	engine            core.SearchInf
+	pool              *provider.KeyPool
+	anonymousCooldown bool // 无 Key 时按出口 IP 计额的 API 供应商：pool==nil 启用 provider 级冷却
 }
 
 // NewApipoolProvider 创建 apipool 供应商条目（供编排层工厂组装）。
 func NewApipoolProvider(name string, engine core.SearchInf, pool *provider.KeyPool) ApipoolProvider {
 	return ApipoolProvider{name: name, engine: engine, pool: pool}
+}
+
+// WithAnonymousCooldown 标记无 Key 时按出口 IP 计额的供应商（AnySearch 匿名档、
+// Firecrawl 零 Key、You.com 免费档、Keenable 公开档）：pool == nil 时在 apipool
+// 层记录 provider 级冷却（与 Key 池冷却分开），429 优先消费 Retry-After。
+// 本地引擎与 mcphub 自带冷却，不启用该标记，避免重复冷却。
+func (p ApipoolProvider) WithAnonymousCooldown() ApipoolProvider {
+	p.anonymousCooldown = true
+	return p
 }
 
 // Name 返回供应商配置名；未显式命名时回退引擎名。
@@ -59,11 +69,48 @@ func (p ApipoolProvider) Name() string {
 // 类与 key 无关，直接级联下一个供应商。
 type ApipoolSearchImpl struct {
 	providers    []ApipoolProvider
-	strategy     string         // "round-robin" / "priority" / "weighted"
-	idx          atomic.Uint64  // round-robin 轮转游标
-	maxSize      int            // 全局最大结果数，0 = 不限
-	weights      map[string]int // weighted 策略：供应商名 → 单 Key 权重
-	rateLimitTTL time.Duration  // rate_limit 类短冷却时长；0 = provider.KeyRateLimitCooldown（测试注入更短值）
+	states       []*providerCooldown // 与 providers 对齐的匿名档 provider 级冷却（仅 pool==nil 且标记启用时使用）
+	strategy     string              // "round-robin" / "priority" / "weighted"
+	idx          atomic.Uint64       // round-robin 轮转游标
+	maxSize      int                 // 全局最大结果数，0 = 不限
+	weights      map[string]int      // weighted 策略：供应商名 → 单 Key 权重
+	rateLimitTTL time.Duration       // rate_limit 类短冷却时长；0 = provider.KeyRateLimitCooldown（测试注入更短值）
+}
+
+// providerCooldown 无 Key（匿名档）供应商的 provider 级冷却状态，与 KeyPool 分开。
+type providerCooldown struct {
+	until atomic.Int64 // UnixNano；0 = 未冷却
+}
+
+func (s *providerCooldown) cooled(now time.Time) bool {
+	return s != nil && s.until.Load() > now.UnixNano()
+}
+
+func (s *providerCooldown) remaining(now time.Time) time.Duration {
+	if s == nil {
+		return 0
+	}
+	return time.Duration(s.until.Load() - now.UnixNano())
+}
+
+// coolFor 标记冷却 d；与已有截止取更晚者，避免短冷却覆盖长冷却。
+func (s *providerCooldown) coolFor(d time.Duration) {
+	if s == nil || d <= 0 {
+		return
+	}
+	until := time.Now().Add(d).UnixNano()
+	for {
+		cur := s.until.Load()
+		if cur >= until || s.until.CompareAndSwap(cur, until) {
+			return
+		}
+	}
+}
+
+func (s *providerCooldown) clear() {
+	if s != nil {
+		s.until.Store(0)
+	}
 }
 
 // NewApipoolSearch 创建 ApipoolSearchImpl，providers 顺序即为优先级顺序。
@@ -73,7 +120,11 @@ func NewApipoolSearch(strategy string, providers ...ApipoolProvider) *ApipoolSea
 	default:
 		strategy = "round-robin"
 	}
-	return &ApipoolSearchImpl{providers: providers, strategy: strategy}
+	states := make([]*providerCooldown, len(providers))
+	for i := range states {
+		states[i] = &providerCooldown{}
+	}
+	return &ApipoolSearchImpl{providers: providers, states: states, strategy: strategy}
 }
 
 // SetWeights 设置 weighted 策略的供应商权重（供应商名 → 单 Key 权重）。
@@ -150,15 +201,66 @@ func (a *ApipoolSearchImpl) searchRaw(ctx context.Context, query string, lookbac
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("%s: %w", i18n.T("search.apipool.request_canceled"), err)
 		}
-		p := a.providers[(start+i)%n]
+		idx := (start + i) % n
+		p := a.providers[idx]
+		st := a.state(idx)
+		now := time.Now()
+		if p.pool == nil && p.anonymousCooldown && st.cooled(now) {
+			until := now.Add(st.remaining(now)).Format("15:04:05")
+			lastErr = errors.New(i18n.T("search.apipool.provider_cooling", "Name", p.Name(), "Until", until))
+			continue
+		}
 		results, err := a.callProviderWithRetry(ctx, p, query, lookbackDays)
 		if err == nil {
+			if p.pool == nil && p.anonymousCooldown {
+				st.clear()
+			}
 			return results, nil
+		}
+		if p.pool == nil && p.anonymousCooldown {
+			if d := keylessProviderCooldown(err, a.rateLimitCooldown()); d > 0 {
+				st.coolFor(d)
+			}
 		}
 		log.InfoT("log.search.apipool.apipool_all_sks_of_unavailable_switching", "name", p.engine.Name(), "err", err)
 		lastErr = err
 	}
 	return nil, fmt.Errorf("%s: %w", i18n.T("search.apipool.all_providers_failed"), lastErr)
+}
+
+// state 返回第 idx 个供应商的匿名档冷却状态；直接构造的 ApipoolSearchImpl
+// 未初始化 states 时按无状态处理。
+func (a *ApipoolSearchImpl) state(idx int) *providerCooldown {
+	if idx >= 0 && idx < len(a.states) {
+		return a.states[idx]
+	}
+	return nil
+}
+
+// keylessProviderCooldown 计算无 Key 供应商的 provider 级冷却时长：
+// auth/quota 复用 Key 层同款默认 TTL，rate_limit 优先 Retry-After 并钳制；
+// transport/content 不冷却（交由级联）。未包装 KeyError 的路径回落到统一失败分类。
+func keylessProviderCooldown(err error, rateLimitDefault time.Duration) time.Duration {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return 0
+	}
+	var ke *provider.KeyError
+	if errors.As(err, &ke) {
+		switch ke.Kind {
+		case provider.KeyErrorAuth:
+			return provider.KeyAuthCooldown
+		case provider.KeyErrorQuota:
+			return provider.KeyQuotaCooldown
+		case provider.KeyErrorRateLimit:
+			return provider.RetryAfterCooldown(ke.RetryAfter, rateLimitDefault)
+		default:
+			return 0
+		}
+	}
+	if core.ClassifyFailure(err) == core.FailureRateLimit {
+		return rateLimitDefault
+	}
+	return 0
 }
 
 // pickStartIndex 确定起始供应商索引。
@@ -257,9 +359,9 @@ func (a *ApipoolSearchImpl) callProviderWithRetry(ctx context.Context, p Apipool
 		}
 		switch ke.Kind {
 		case provider.KeyErrorAuth:
-			p.pool.MarkInvalid(ke.Key)
+			p.pool.MarkInvalidFor(ke.Key, provider.KeyAuthCooldown)
 		case provider.KeyErrorRateLimit:
-			p.pool.MarkInvalidFor(ke.Key, a.rateLimitCooldown())
+			p.pool.MarkInvalidFor(ke.Key, provider.RetryAfterCooldown(ke.RetryAfter, a.rateLimitCooldown()))
 		case provider.KeyErrorQuota:
 			p.pool.MarkInvalidFor(ke.Key, provider.KeyQuotaCooldown)
 		default:
@@ -267,7 +369,8 @@ func (a *ApipoolSearchImpl) callProviderWithRetry(ctx context.Context, p Apipool
 			return nil, err
 		}
 		if p.pool.Available() == 0 {
-			return nil, fmt.Errorf("%s: %w", i18n.T("search.apipool.all_keys_failed", "Name", p.engine.Name()), err)
+			until := time.Now().Add(p.pool.EarliestRecovery()).Format("15:04:05")
+			return nil, fmt.Errorf("%s: %w", i18n.T("search.apipool.all_keys_failed", "Name", p.engine.Name(), "Until", until), err)
 		}
 		log.InfoT("log.search.apipool.apipool_current_sk_failed_trying_the", "name", p.engine.Name())
 	}

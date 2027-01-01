@@ -118,9 +118,9 @@ func TestAnysearch_Keyless_NoAuthHeader(t *testing.T) {
 	}
 }
 
-// TestAnysearch_Keyless_ErrorNotKeyError 匿名档失败不包装 KeyError（无 Key 可归责/失效），
-// 错误消息保留状态码供失败清单归类（429 → rate_limit）。
-func TestAnysearch_Keyless_ErrorNotKeyError(t *testing.T) {
+// TestAnysearch_Keyless_StatusErrorClassified 匿名档失败以空 Key 的 KeyError 携带
+// 失败分类（无 Key 可归责，由 apipool 按 provider 级冷却处置），错误消息保留状态码。
+func TestAnysearch_Keyless_StatusErrorClassified(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusTooManyRequests)
@@ -135,8 +135,11 @@ func TestAnysearch_Keyless_ErrorNotKeyError(t *testing.T) {
 		t.Fatal("expected error")
 	}
 	var ke *KeyError
-	if errors.As(err, &ke) {
-		t.Fatalf("匿名档失败不应是 KeyError, got %v", err)
+	if !errors.As(err, &ke) {
+		t.Fatalf("匿名档状态失败应携带分类 KeyError: %v", err)
+	}
+	if ke.Key != "" || ke.Kind != KeyErrorRateLimit {
+		t.Fatalf("匿名档应按空 Key + rate_limit 归类, got key=%q kind=%s", ke.Key, ke.Kind)
 	}
 	if !strings.Contains(err.Error(), "429") {
 		t.Fatalf("错误消息应带状态码供归类: %v", err)
@@ -224,7 +227,7 @@ func TestAnysearch_SearchRaw_QuotaExhausted_KeyError(t *testing.T) {
 }
 
 // TestAnysearch_Keyless_QuotaExhausted 匿名档 402 返回可操作的本地化提示，
-// 不包装 KeyError，也不透传 body。
+// 以空 Key 的 quota 分类供 provider 级长冷却，也不透传 body。
 func TestAnysearch_Keyless_QuotaExhausted(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -240,8 +243,8 @@ func TestAnysearch_Keyless_QuotaExhausted(t *testing.T) {
 		t.Fatal("expected quota error")
 	}
 	var ke *KeyError
-	if errors.As(err, &ke) {
-		t.Fatalf("匿名档 402 不应是 KeyError, got %v", err)
+	if !errors.As(err, &ke) || ke.Kind != KeyErrorQuota || ke.Key != "" {
+		t.Fatalf("匿名档 402 应按空 Key + quota 归类, got %v", err)
 	}
 	if !strings.Contains(err.Error(), "402") {
 		t.Fatalf("error should mention HTTP 402: %v", err)

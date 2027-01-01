@@ -45,11 +45,13 @@ type HybridSearchImpl struct {
 	maxSize            int                     // 全局最大结果数（按 score 排序后截断），0 = 不限
 	engineNames        []string                // 与 engines 一一对应的引擎名
 	enhance            bool                    // 是否启用 Wigolo 本地评分增强
+	contentDedup       bool                    // 正文近重复过滤（默认由配置层开启）
 	primarySourceBoost bool                    // 数据/统计意图下的官方一手源加分（默认启用）
 	relevanceThreshold float64                 // 增强后的相关性阀值
 	mmr                config.MMRConfig        // MMR 多样性重排配置（Enabled=false 时不重排）
 	offTopicGuardMode  string                  // off-topic 守卫模式（config.OffTopicGuard*；零值 = enforce 保持直构行为，配置层缺省 shadow 经 mode/factory 注入）
 	engineTimeout      time.Duration           // per-engine 软超时，0 = 只依赖请求 ctx
+	graceAfterFirst    time.Duration           // 首个非空成功结果后的宽限等待，0 = 不启用
 
 	diagMu   sync.Mutex             // 保护 lastDiag（并发搜索时诊断整体替换）
 	lastDiag core.SearchDiagnostics // 最近一次搜索的失败诊断（实现 core.DiagnosticsProvider）
@@ -93,6 +95,11 @@ func (h *HybridSearchImpl) SetEnhance(enabled bool, threshold float64) {
 	h.relevanceThreshold = threshold
 }
 
+// SetContentDedup 设置正文近重复过滤开关。
+func (h *HybridSearchImpl) SetContentDedup(enabled bool) {
+	h.contentDedup = enabled
+}
+
 // SetPrimarySourceBoost 设置数据/统计意图下的官方一手源加分（默认启用）。
 func (h *HybridSearchImpl) SetPrimarySourceBoost(enabled bool) {
 	h.primarySourceBoost = enabled
@@ -112,6 +119,12 @@ func (h *HybridSearchImpl) SetOffTopicGuard(mode string) {
 // 其余引擎结果照常返回。0 = 只依赖请求级 ctx 的死线。
 func (h *HybridSearchImpl) SetEngineTimeout(d time.Duration) {
 	h.engineTimeout = d
+}
+
+// SetGraceAfterFirst 设置首个非空成功结果后的宽限等待：宽限期满仍未返回的
+// 引擎取消等待并按 timeout 进失败清单，已返回结果照常参与合并。0 = 关闭。
+func (h *HybridSearchImpl) SetGraceAfterFirst(d time.Duration) {
+	h.graceAfterFirst = d
 }
 
 func (h *HybridSearchImpl) Name() string { return "hybrid" }
@@ -159,19 +172,20 @@ func (h *HybridSearchImpl) SearchRawWithTimeRangeContextDiagnostics(ctx context.
 
 // run 并发调用全部引擎并按请求 ctx / per-engine 软超时收集结果。
 // withTimeRange 为 true 时优先走引擎的时间范围入口。
+// graceAfterFirst > 0 时，首个非空成功结果到达后只再等宽限期，逾期未返回的
+// 引擎取消等待并按 timeout 记录，避免慢引擎拖住已经可用的结果。
 func (h *HybridSearchImpl) run(ctx context.Context, query string, lookbackDays int, withTimeRange bool) ([]core.SearchResult, core.SearchDiagnostics, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	ch := make(chan indexedResult, len(h.engines))
-	var wg sync.WaitGroup
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
+	ch := make(chan indexedResult, len(h.engines))
 	for i, engine := range h.engines {
-		wg.Add(1)
 		go func(idx int, e core.SearchInf) {
-			defer wg.Done()
 			started := time.Now()
-			results, err := h.callEngine(ctx, e, query, lookbackDays, withTimeRange)
+			results, err := h.callEngine(runCtx, e, query, lookbackDays, withTimeRange)
 			if errcode.CodeOf(err) != errcode.QuotaSkip {
 				telemetry.RecordEventContext(ctx, telemetry.Event{Kind: "provider", Provider: e.Name(), Query: query, Success: err == nil, Duration: time.Since(started), ResultCount: len(results), Error: err})
 			}
@@ -179,13 +193,56 @@ func (h *HybridSearchImpl) run(ctx context.Context, query string, lookbackDays i
 		}(i, engine)
 	}
 
-	wg.Wait()
-	close(ch)
-	return h.mergeResults(query, core.DomainFilterFromContext(ctx), ch)
+	collected := make([]indexedResult, 0, len(h.engines))
+	pending := len(h.engines)
+	var graceTimer *time.Timer
+	var graceC <-chan time.Time
+	for pending > 0 {
+		select {
+		case r := <-ch:
+			pending--
+			collected = append(collected, r)
+			if h.graceAfterFirst > 0 && graceTimer == nil && r.err == nil && len(r.results) > 0 {
+				graceTimer = time.NewTimer(h.graceAfterFirst)
+				graceC = graceTimer.C
+			}
+		case <-graceC:
+			cancel()
+			graceC = nil
+			// 收集取消前已经送达的结果，其余未返回引擎直接按 timeout 补齐，
+			// 不再等待已取消的调用栈收尾。
+			for pending > 0 {
+				select {
+				case r := <-ch:
+					pending--
+					collected = append(collected, r)
+				default:
+					pending = 0
+				}
+			}
+		}
+	}
+	if graceTimer != nil {
+		graceTimer.Stop()
+	}
+
+	returned := make([]bool, len(h.engines))
+	for _, r := range collected {
+		returned[r.index] = true
+	}
+	for i := range h.engines {
+		if !returned[i] {
+			collected = append(collected, indexedResult{index: i, err: errGraceDeadline})
+		}
+	}
+	return h.mergeResults(query, core.DomainFilterFromContext(ctx), collected)
 }
 
 // errEngineTimeout 引擎未在软超时内返回（引擎自身仍在后台收尾）。
 var errEngineTimeout = errors.New("engine response timeout")
+
+// errGraceDeadline 首个成功结果后的宽限期满，剩余引擎按 timeout 计入诊断。
+var errGraceDeadline = fmt.Errorf("%w: grace deadline after first success", errEngineTimeout)
 
 // callEngine 调用单个引擎：实现 ContextSearcher / ContextTimeRanger 的引擎直接
 // 接收 ctx；旧实现者由本函数兜底——软超时或请求取消时放弃等待，按 timeout 失败
@@ -257,7 +314,7 @@ func (h *HybridSearchImpl) storeDiagnostics(d core.SearchDiagnostics) {
 
 // mergeResults 合并多引擎搜索结果：off-topic 整桶守卫、去重、过滤、截断，
 // 全程收集失败清单与过滤丢弃统计（core.SearchDiagnostics），诊断随返回值传递。
-func (h *HybridSearchImpl) mergeResults(query string, filter core.DomainFilter, ch <-chan indexedResult) ([]core.SearchResult, core.SearchDiagnostics, error) {
+func (h *HybridSearchImpl) mergeResults(query string, filter core.DomainFilter, collected []indexedResult) ([]core.SearchResult, core.SearchDiagnostics, error) {
 	var merged []core.SearchResult
 	var buckets []core.ScoreBucket // 评分增强所需的 per-engine 排序桶
 	diag := core.SearchDiagnostics{}
@@ -265,7 +322,7 @@ func (h *HybridSearchImpl) mergeResults(query string, filter core.DomainFilter, 
 	// 收集所有成功的结果，按引擎顺序合并
 	var allResults []indexedResult
 	var errSummaries []string
-	for r := range ch {
+	for _, r := range collected {
 		if r.err != nil {
 			name := "unknown"
 			if r.index >= 0 && r.index < len(h.engineNames) {
@@ -412,10 +469,14 @@ func (h *HybridSearchImpl) mergeResults(query string, filter core.DomainFilter, 
 		opts := enhance.DefaultOptions()
 		opts.Threshold = h.relevanceThreshold
 		opts.MaxSize = h.maxSize
+		opts.ContentDedup = h.contentDedup
 		opts.MMR = h.mmr
 		opts.PrimarySourceBoost = h.primarySourceBoost
-		enhanced := enhance.EnhanceResultsWithOptions(query, buckets, opts)
-		diag.AddFilterDrop(core.FilterDropEnhance, totalIn-len(enhanced))
+		enhanced, contentDupDropped := enhance.EnhanceResultsWithOptionsStats(query, buckets, opts)
+		if contentDupDropped > 0 {
+			diag.AddFilterDrop(core.FilterDropContentDup, contentDupDropped)
+		}
+		diag.AddFilterDrop(core.FilterDropEnhance, totalIn-len(enhanced)-contentDupDropped)
 		if len(enhanced) == 0 {
 			// 域名过滤清空结果属于可解释的空搜索：返回空结果 + 诊断，
 			// 由工具层统一渲染「无有效结果 + 过滤丢弃数」。
@@ -427,6 +488,11 @@ func (h *HybridSearchImpl) mergeResults(query string, filter core.DomainFilter, 
 		return enhanced, diag, nil
 	}
 
+	if h.contentDedup {
+		var dropped int
+		merged, dropped = enhance.ApplyContentDedup(merged)
+		diag.AddFilterDrop(core.FilterDropContentDup, dropped)
+	}
 	if len(merged) == 0 {
 		if diag.FilterDrops[core.FilterDropDomain] > 0 {
 			return nil, diag, nil

@@ -563,6 +563,9 @@ log:
 #                              # enforce（整桶丢弃并透出失败清单）/ off（完全关闭）
 #   engine_timeout_sec: 10     # 单引擎软超时（秒）：超时引擎按 timeout 进失败清单，其余引擎结果照常返回；
 #                              # 0 = 默认 10s，负数 = 只依赖请求 ctx 死线
+#   success_grace_sec: 4       # 首个非空成功结果后的宽限等待（秒）：其余引擎在宽限内返回即合并，逾期未返回按 timeout；
+#                              # 0 = 默认 4s，负数 = 关闭（等全部引擎或各自软超时）
+#   content_dedup: true        # 正文近重复过滤：去 URL 后 8 字符片段 80% 以上覆盖视为重复（短文本豁免），默认 true
 #   mmr:                       # MMR 多样性重排（打散同话题的高相似结果，如转载/镜像站）
 #     enabled: true            # 总开关（默认 true）
 #     lambda: 0.7              # 相关性-多样性权衡系数 [0,1]，越高越偏相关性，越低越偏多样性（默认 0.7）
@@ -617,7 +620,7 @@ log:
 #   strategy: priority        # priority（默认，稳定优先）/ round-robin（跨请求轮转起始 server）
 #   timeout_sec: 20
 #   fetch_timeout_sec: 45     # 整次 hub fetch（含后端级联）
-#   cooldown_sec: 60
+#   cooldown_sec: 60          # 失败冷却（秒）；Keyless server 分搜索/抓取能力冷却；Keyed server 先冷却 Key，池耗尽才降级 server 冷却
 #   max_results: 10
 #   max_fetch_chars: 200000
 #   fetch_mode: off           # off（默认）/ fallback / prefer
@@ -625,7 +628,8 @@ log:
 #   rotation_engines: []      # 加入主轮转池的本地引擎（MCP 之后轮转），如 [so360]
 #   fallback_engines: [bing, so360]  # 主轮转失败后的降级链（未启用自动跳过，so360 默认关闭）；[] = 不降级，最终仍回退 Bing
 #   servers:                  # 省略 = parallel → anysearch → exa → firecrawl
-#                             # 未配置 api_key/sk_list 走匿名档；鉴权失败换下一把 Key，连接/超时冷却并级联
+#                             # 未配置 api_key/sk_list 走匿名档；Key 鉴权/配额失败冷却 30 分钟、429 按 Retry-After
+#                             # （缺失 5 分钟，封顶 10 分钟）冷却后换下一把 Key，池耗尽才冷却 server；连接/超时冷却并级联
 #     - name: parallel
 #     - name: anysearch
 #     - name: exa             # 有代理则走代理、无代理直连；requires_proxy: true 可硬性要求
