@@ -20,6 +20,7 @@
 - **`pdf_parser` 远端 PDF 懒下载**：远端 PDF 走云端 OCR 前仅用 `Range: bytes=0-1023` 探测 1 KiB PDF 文件头，确认后才提交远端解析，不再无条件整包下载；仅在需要本地裁切上传或文本回退时下载原件，并保留原有大小上限与 HEAD/SSRF 预检。HTML 登录页等非 PDF 响应在解析前报错，低质量文本提示改用 OCR。
 - **`Retry-After` 封顶**：来源返回的超长 Retry-After 最长按 5 分钟冷却，避免单个异常响应让来源长时间不可用。
 - **精确题名命中不再重复请求**：已存在精确题名结果时直接返回，≤3 词短题名不再补发 Crossref `query.title` 请求。
+- **预算到期保留原始摘要**：`fetch_top_n` 在抓取预算到期后忽略迟到的失败结果，避免原始摘要被“正文抓取失败”提示覆盖；`TestEnrichTopN_ReturnsOnBudgetDeadline` 不再受调度时序影响。
 - **学术热路径分配优化**：`AddFulltext` 对常规链接走无分配快速校验并保留 `net/url` 回退，`MergePaper` / `EnhanceAcademicResults` 预分配合并切片；`archiveFold` 复用作者分隔替换器并增加纯 ASCII 快速路径。本地基准 `BenchmarkMergePaper` 约 848→359 ns/op（384→160 B/op、5→2 allocs/op），`BenchmarkArchiveIdentity` 约 10.6→6.0 µs/op（2.9→0.53 KiB/op、23→8 allocs/op）。
 - **Docker 镜像补齐 PDF 核验依赖**：运行层除 `qpdf` 外加入 `poppler-utils`（`pdftotext`/`pdftoppm`）。
 
