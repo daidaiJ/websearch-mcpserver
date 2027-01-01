@@ -255,6 +255,8 @@ firecrawl:
 # When relying on a proxy, also set proxy.api_providers: true (it defaults to false, forcing
 # API providers to connect directly).
 # The free tier does not auto-join hybrid — set enabled: true or list it in apipool.engines.
+# The free tier caps queries at 50 words / 400 characters; longer queries are shortened at word
+# boundaries before submission. The keyed REST path is not truncated.
 youcom:
   enabled: false            # API source switch; the free MCP tier needs explicit true to join hybrid
   api_key: ""               # env: YDC_API_KEY (YOU_API_KEY also accepted)
@@ -488,6 +490,10 @@ pdf_parser:
 #   engine_timeout_sec: 10     # Per-engine soft timeout (seconds): a timed-out engine is reported as timeout in the
 #                              # failure list while other engines still return results. 0 = default 10s, negative = rely
 #                              # on the request ctx deadline only
+#   success_grace_sec: 4       # Grace wait (seconds) after the first non-empty success: other engines returning within
+#                              # the window are merged, stragglers are reported as timeout; 0 = default 4s, negative = off
+#   content_dedup: true        # Near-duplicate body filter: 8-char shingles without URLs, >=80% containment drops the
+#                              # duplicate (short texts exempt); default true
 #   mmr:                       # MMR diversity re-ranking (breaks up same-topic similar results)
 #     enabled: true            # Master switch (default true)
 #     lambda: 0.7              # Relevance-diversity tradeoff [0,1], higher = more relevance (default 0.7)
@@ -553,7 +559,9 @@ pdf_parser:
 #   strategy: priority      # priority (default, stability first) / round-robin
 #   timeout_sec: 20
 #   fetch_timeout_sec: 45   # one hub fetch across backends
-#   cooldown_sec: 60        # skip a failed server for this long
+#   cooldown_sec: 60        # skip a failed server for this long (seconds); keyless servers cool search/fetch
+#                           # capabilities independently; keyed servers cool keys first (auth/quota 30 min, rate limit
+#                           # per Retry-After capped at 10 min) and only cool the server after the pool is exhausted
 #   max_results: 10
 #   max_fetch_chars: 200000 # truncate a single page beyond this many characters
 #   fetch_mode: off         # off (default) / fallback / prefer
@@ -561,7 +569,7 @@ pdf_parser:
 #   rotation_engines: []    # local engines in the main rotation (after MCP), e.g. [so360]
 #   fallback_engines: [bing, so360]  # after rotation (unavailable engines are skipped); [] disables local fallback (Bing still applies)
 #   servers:                # omit for parallel → anysearch → exa → firecrawl
-#                           # empty api_key/sk_list uses the anonymous tier; auth failures try the next key, connection/timeout cools down and cascades
+#                           # empty api_key/sk_list uses the anonymous tier; key auth/quota/rate-limit failures try the next key, connection/timeout cools down and cascades
 #     - name: parallel      # optional key: https://platform.parallel.ai/
 #     - name: anysearch     # optional key: https://www.anysearch.com/console/api-keys
 #     - name: exa           # proxy by default; optional key: https://dashboard.exa.ai/api-keys
@@ -633,7 +641,9 @@ Source switches permit or deny a source; `mode` selects among permitted sources:
 | `anysearch` | Enabled AnySearch with key rotation or the anonymous tier; disabled AnySearch can only fall back to enabled Bing |
 | `apipool` | Filter disabled/unusable APIs from `apipool.engines`, then rotate and fail over; enabled web engines serve as the final fallback; enabled Bing can be used if the pool is empty |
 | `hybrid` | Combine enabled, usable APIs and web sources concurrently; disabled sources, including anonymous AnySearch, are excluded |
-| `mcphub` | Cascade hosted MCP servers in `mcp_hub.servers` order; a failed server cools down and the hub switches to the next, degrading through `fallback_engines` (unavailable engines are skipped) and finally enabled Bing when all fail; per-server `api_key`/`sk_list` are optional, with auth failures rotating to the next key |
+| `mcphub` | Cascade hosted MCP servers in `mcp_hub.servers` order; a failed server cools down and the hub switches to the next, degrading through `fallback_engines` (unavailable engines are skipped) and finally enabled Bing when all fail; per-server `api_key`/`sk_list` are optional, with key auth/quota/rate-limit failures rotating to the next key and only cooling the server after the pool is exhausted |
+
+**Layered failure cooldowns**: an API key pool cools only at the key layer (auth/quota failures for 30 minutes; 429 honors `Retry-After`, falling back to 5 minutes and capped at 10 minutes), retries the same provider with the next key, and reports `all_keys_failed` with the earliest recovery time only after the pool is exhausted. Keyless per-egress-IP providers (AnySearch anonymous, Firecrawl zero-key, You.com free MCP, Keenable public) keep a separate provider-level cooldown instead of pretending a key failed. In `mcphub`, keyless servers cool search and fetch capabilities independently (401/403 and quota for 30 minutes; 429 honors `Retry-After` clamped to [1s, 10m], falling back to `mcp_hub.cooldown_sec`; transport/empty results use `mcp_hub.cooldown_sec`); keyed servers rotate keys under the key-layer rules first and cool the server only after the pool is exhausted. Local engines and `mcphub` already cool themselves, so `apipool` adds no provider cooldown on top.
 
 > **Recommended**: use `mcphub` for zero-key deployments (hosted-MCP cascade with local-engine/Bing degradation) and `apipool` when API keys are available (multi-provider key rotation). `mcphub.rotation_engines` can share load with local engines, and `exa`/`firecrawl` are enabled/skipped automatically based on proxy availability.
 
@@ -853,6 +863,8 @@ Each JSONL line carries `total_ms` and `trace`; when the call declares a budget 
 | `smartsearch.inline_max_chars` | 32768 | smartsearch rendered-response inline char limit; over the limit the whole result is dumped to a temp file (search-*.md under fetchdata/, kept 7 days; the response keeps path and failure list). 0 = default, negative = disable smartsearch dumping; other tools share a fixed 32768-char ceiling (dump + `result_ref` with head/tail preview) |
 | `smartsearch.off_topic_guard` | shadow | Off-topic bucket guard mode: shadow logs without dropping / enforce drops the whole bucket and reports / off disables |
 | `smartsearch.engine_timeout_sec` | 10 | Per-engine soft timeout (seconds): a timed-out engine is reported as `timeout` in the failure list while other engines still return results; negative = rely on the request ctx deadline only |
+| `smartsearch.success_grace_sec` | 4 | Grace wait (seconds) after the first non-empty success: other engines returning within the window are merged, stragglers are reported as `timeout`; 0 = default 4s, negative = off |
+| `smartsearch.content_dedup` | true | Near-duplicate body filter: after stripping URLs, compares 8-character shingles; drops a result when the shorter text has ≥100 shingles and ≥80% are covered by another result; short texts exempt; false disables it |
 | `so360.enabled` | false | 360 search engine (so.com, second Chinese index, keyless, direct-connect reachable from CN; verified 2026-10-06) |
 | `so360.blocked` | [] | 360-specific blocked domains (merged with black_list_host) |
 | `sogou.enabled` | false | Sogou search engine (sogou.com, third Chinese index, keyless, direct-connect reachable from CN; verified 2026-11-20; antispider blocks surface as that engine's failure) |

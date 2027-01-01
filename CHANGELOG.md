@@ -2,6 +2,23 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## Unreleased
+
+> 吸收开源项目 mixed-search 的搜索可靠性设计：正文近重复过滤、首个成功后宽限等待、失败冷却分层、托管 MCP 免 Key 无状态直连与上游请求加固。
+
+### 新增
+
+- **正文近重复过滤**：`smartsearch.content_dedup`（默认开启）在阈值过滤后、MMR 前丢弃转载/镜像：去掉 URL 后取 8 字符重叠片段，较短正文至少 100 个去重片段且 80% 以上被另一条覆盖即判重，短文本豁免；丢弃数计入 `filter_diagnostics` 的 `content_dedup`。
+- **首个成功后宽限等待**：`smartsearch.success_grace_sec`（默认 4s，负数为关闭）在首个非空成功结果到达后只再等待宽限期：宽限内返回的引擎结果照常合并，逾期未返回的引擎按 `timeout` 进失败清单。
+- **失败冷却分层**：API Key 池只在 Key 层冷却（鉴权/配额 30 分钟；429 优先按 `Retry-After`，缺失 5 分钟、封顶 10 分钟），池耗尽才返回带最早恢复时间的 `all_keys_failed`；无 Key、按出口 IP 计额的供应商（AnySearch 匿名档、Firecrawl 零 Key 档、You.com 免费 MCP 档、Keenable public 档）使用独立的 provider 级冷却；`mcphub` 的 Keyless server 按搜索/抓取能力分别冷却，Keyed server 先冷却并轮换 Key、池耗尽才降级为 server 冷却；401/403、402/432/433、429 的 `Retry-After` 均按失败类型归因。
+- **托管 MCP 无状态快路径**：免 Key 的 `parallel` 预设直接 POST 单次 `tools/call`（Accept 同时带 JSON 与 SSE，SSE 命中响应 id 即停），上游要求会话（400/404/405/406/415）时回退 go-sdk 完整握手；结果解包 `structuredContent`、文本或多层 JSON 字符串；鉴权/限流/5xx 不重试直接返回类型化错误。
+
+### 变更
+
+- **上游请求加固**：生产 HTTP 客户端（API 供应商、托管 MCP、You.com）禁止跟随重定向并将响应体上限设为 10 MB；You.com 免费档超过 50 词/400 字符的查询按词边界截断后再提交（有 Key 的 REST 路径不截断）；URL 归一化的追踪参数清单扩展到 25 项并保留 `ref`。
+- **正文去重性能**：改为 UTF-8 字节级提取（跳过 URL）、泛型排序与 80% 覆盖不足时提前拒绝；无重复时直接返回原切片，短摘要零分配。新增基准测试 `BenchmarkApplyContentDedup*`，典型 20 条摘要与 50 条长正文场景下 CPU 与分配均明显下降。
+- **配置与文档**：两份 `config.example.yaml`、中英文配置/搜索/API 文档与 README 同步新配置项、冷却分层与过滤语义。
+
 ## v3.11.9 — 2026-12-25（零 Key 默认 mcphub、AnySearch 抽取、MCP 工具面与扩展点）
 
 > 本版把零 Key 默认路径切到 `mcphub` 托管 MCP 级联，补齐统一工具响应预算与 `project` 参数开关，接入 AnySearch 新字段与 `/v1/extract` 抓取，并开放自定义 MCP 上游与主搜索 Provider 两个扩展点。新增官方 go-sdk 契约测试套件与 Inspector 冒烟脚本；`go-webfetch` 升级到 v0.4.0 吸收 defuddle 噪声清洗规则。现有配置无需迁移；默认模式与输出上限变化见升级注意。

@@ -250,6 +250,7 @@ firecrawl:
 # 无可解析代理时快速失败；国际出口可显式 false 允许直连。
 # 依赖代理时还需开启 proxy.api_providers: true（其默认 false 强制 API 供应商直连）。
 # 免费档默认不自动参与 hybrid，需显式 enabled: true 或写入 apipool.engines。
+# 免费档上游限制 50 词/400 字符，超长查询会按词边界截断后再提交；有 Key 的 REST 路径不截断。
 youcom:
   enabled: false            # API 源开关；免费 MCP 档需显式 true 才参与 hybrid
   api_key: ""               # 环境变量: YDC_API_KEY（兼容 YOU_API_KEY）
@@ -494,6 +495,9 @@ pdf_parser:
 #                              # enforce（整桶丢弃并在失败清单透出）/ off（完全关闭）
 #   engine_timeout_sec: 10     # 单引擎软超时（秒）：超时引擎按 timeout 进失败清单，其余引擎结果照常返回；
 #                              # 0 = 默认 10s，负数 = 只依赖请求 ctx 死线
+#   success_grace_sec: 4       # 首个非空成功结果后的宽限等待（秒）：其余引擎在宽限内返回即合并，逾期未返回按 timeout；
+#                              # 0 = 默认 4s，负数 = 关闭（等全部引擎或各自软超时）
+#   content_dedup: true        # 正文近重复过滤：去 URL 后 8 字符片段 80% 以上覆盖视为重复（短文本豁免），默认 true
 #   mmr:                       # MMR 多样性重排（打散同话题高相似结果）
 #     enabled: true            # 总开关（默认 true）
 #     lambda: 0.7              # 相关性-多样性权衡系数 [0,1]，越高越偏相关性（默认 0.7）
@@ -557,7 +561,8 @@ pdf_parser:
 #   strategy: priority      # priority（默认，稳定优先）/ round-robin（跨请求轮转起始 server）
 #   timeout_sec: 20         # 单次搜索超时
 #   fetch_timeout_sec: 45   # 整次 hub fetch（含后端级联）
-#   cooldown_sec: 60        # 失败冷却，期间跳过该 server
+#   cooldown_sec: 60        # 失败冷却（秒），期间跳过该 server；Keyless server 分搜索/抓取能力冷却，
+#                           # Keyed server 先冷却 Key（鉴权/配额 30 分钟、限流按 Retry-After 封顶 10 分钟），池耗尽才降级 server 冷却
 #   max_results: 10
 #   max_fetch_chars: 200000 # 单页正文最大字符数，超出截断
 #   fetch_mode: off         # off（默认）/ fallback / prefer
@@ -565,7 +570,7 @@ pdf_parser:
 #   rotation_engines: []    # 加入主轮转池的本地引擎（MCP 之后轮转），如 [so360]；分摊 MCP 限流
 #   fallback_engines: [bing, so360]  # 主轮转失败后的降级链（未启用自动跳过）；[] = 不降级，最终仍回退 Bing
 #   servers:                # 省略 = parallel → anysearch → exa → firecrawl
-#                           # 未配置 api_key/sk_list 走匿名档；鉴权失败换下一把 Key，连接/超时冷却并级联
+#                           # 未配置 api_key/sk_list 走匿名档；Key 鉴权/配额/限流失败换下一把 Key，连接/超时冷却并级联
 #     - name: parallel      # 可选 Key: https://platform.parallel.ai/
 #     - name: anysearch     # 可选 Key: https://www.anysearch.com/console/api-keys
 #     - name: exa           # 有代理则走代理、无代理直连；可选 Key: https://dashboard.exa.ai/api-keys
@@ -620,7 +625,9 @@ log:
 | `anysearch` | 已启用的 AnySearch，有 Key 用 Key 池，否则匿名；关闭后仅可回退至已启用 Bing |
 | `apipool` | 按 `apipool.engines` 顺序过滤禁用/不可用 API，再执行轮转与失败切换；已启用的网页引擎作为末尾兜底；全部为空时可使用已启用 Bing |
 | `hybrid` | 并发组合已启用、可用的 API 与网页源；禁用源不参与，包括匿名 AnySearch |
-| `mcphub` | 按 `mcp_hub.servers` 顺序级联托管 MCP；单个 server 失败冷却后切换，全部失败按 `fallback_engines` 降级（未启用引擎自动跳过）并最终回退已启用 Bing；每个 server 的 `api_key`/`sk_list` 可选，鉴权失败换下一把 Key |
+| `mcphub` | 按 `mcp_hub.servers` 顺序级联托管 MCP；单个 server 失败冷却后切换，全部失败按 `fallback_engines` 降级（未启用引擎自动跳过）并最终回退已启用 Bing；每个 server 的 `api_key`/`sk_list` 可选，Key 鉴权/配额/限流失败先换下一把 Key，池耗尽才冷却 server |
+
+**失败冷却分层**：API Key 池只在 Key 层冷却（鉴权/配额失败 30 分钟；429 优先按 `Retry-After`，缺失为 5 分钟，封顶 10 分钟），同供应商换下一把 Key 重试，池耗尽才报 `all_keys_failed` 并带最早恢复时间；无 Key 的按出口 IP 计额供应商（AnySearch 匿名档、Firecrawl 零 Key 档、You.com 免费 MCP 档、Keenable public 档）记录独立的供应商级冷却，不伪装成 Key 失效。`mcphub` 的 Keyless server 按能力分别冷却搜索与抓取（401/403 与配额 30 分钟，429 按 `Retry-After` 钳制到 [1s, 10m]、缺失回落 `mcp_hub.cooldown_sec`，传输/空结果用 `mcp_hub.cooldown_sec`）；配置了 Key 的 server 先按 Key 层规则轮换 Key，池耗尽后才降级为 server 冷却。本地引擎与 `mcphub` 自带冷却，`apipool` 不再叠加供应商冷却。
 
 > **推荐**：零 Key 部署用 `mcphub`（托管 MCP 级联 + 本地引擎/Bing 降级）；有 API Key 时用 `apipool`（多供应商 Key 池轮转）。`mcphub` 的 `rotation_engines` 可把本地引擎加入轮转分摊限流；`exa`/`firecrawl` 默认按代理可用性自动启用/跳过。
 
@@ -842,6 +849,8 @@ dashboard:
 | `smartsearch.inline_max_chars` | 32768 | smartsearch 渲染响应内联字符上限；超限整体落盘临时文件（fetchdata/ 下 search-*.md，保留 7 天，响应内留路径与失败清单）。0 = 默认值，负数 = 禁用 smartsearch 落盘；其它工具的文本输出固定统一 32768 字符上限（超限落盘并返回 `result_ref` 与头尾预览） |
 | `smartsearch.off_topic_guard` | shadow | off-topic 整桶守卫模式：shadow 只记录不丢弃 / enforce 整桶丢弃并透出 / off 关闭 |
 | `smartsearch.engine_timeout_sec` | 10 | 单引擎软超时（秒）：超时引擎按 `timeout` 进失败清单，其余引擎结果照常返回；负数 = 只依赖请求 ctx 死线 |
+| `smartsearch.success_grace_sec` | 4 | 首个非空成功结果后的宽限等待（秒）：其余引擎在宽限内返回即合并，逾期未返回按 `timeout` 进失败清单；0 = 默认 4s，负数 = 关闭 |
+| `smartsearch.content_dedup` | true | 正文近重复过滤：去 URL 后按 8 字符片段比较，较短正文 ≥100 片段且 ≥80% 被另一结果覆盖即视为重复丢弃；短文本豁免；false = 关闭 |
 | `so360.enabled` | false | 360 搜索引擎（so.com，中文第二索引，零 Key、国内直连可用；2026-10-06 出口实测） |
 | `so360.blocked` | [] | 360 专用屏蔽域名（与 black_list_host 合并） |
 | `sogou.enabled` | false | 搜狗搜索引擎（sogou.com，中文第三索引，零 Key、国内直连可用；2026-11-20 出口实测；antispider 拦截透传为该引擎失败） |

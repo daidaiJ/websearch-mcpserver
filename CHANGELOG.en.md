@@ -2,6 +2,23 @@
 
 [English](CHANGELOG.en.md) | [中文](CHANGELOG.md)
 
+## Unreleased
+
+> Absorbs search-reliability designs from the open-source mixed-search project: near-duplicate body filtering, a grace wait after the first success, layered failure cooldowns, a keyless stateless fast path for hosted MCP, and upstream request hardening.
+
+### Added
+
+- **Near-duplicate body filter**: `smartsearch.content_dedup` (enabled by default) drops reposts/mirrors after threshold filtering and before MMR: bodies are reduced to 8-character overlapping shingles without URLs; a result is a duplicate when the shorter text has at least 100 unique shingles and at least 80% are covered by an earlier result; short texts are exempt. Dropped counts appear in `filter_diagnostics` as `content_dedup`.
+- **Grace wait after first success**: `smartsearch.success_grace_sec` (default 4s, negative disables) waits only the grace window after the first non-empty successful result: engines returning within the window are still merged, while stragglers are reported as `timeout` in the failure list.
+- **Layered failure cooldowns**: an API key pool cools only at the key layer (auth/quota 30 minutes; 429 honors `Retry-After`, falling back to 5 minutes and capped at 10 minutes) and returns `all_keys_failed` with the earliest recovery time only after the pool is exhausted. Keyless per-egress-IP providers (AnySearch anonymous, Firecrawl zero-key, You.com free MCP, Keenable public) keep a separate provider-level cooldown. Keyless `mcphub` servers cool search and fetch capabilities independently; keyed servers cool and rotate keys first and fall back to server cooldown only after the pool is exhausted. 401/403, 402/432/433 and 429 `Retry-After` are attributed by failure kind.
+- **Stateless hosted-MCP fast path**: the keyless `parallel` preset POSTs a single `tools/call` directly (Accept lists both JSON and SSE; an SSE stream stops at the matching response id) and falls back to the full go-sdk handshake when the upstream requires a session (400/404/405/406/415). Results unwrap `structuredContent`, text, or multi-layer JSON strings; auth/rate-limit/5xx failures return typed errors without retrying.
+
+### Changed
+
+- **Upstream request hardening**: production HTTP clients (API providers, hosted MCP, You.com) refuse redirects and cap response bodies at 10 MB; You.com free-tier queries over 50 words / 400 characters are shortened at word boundaries before submission (the keyed REST path is not truncated); the URL-normalization tracking-parameter list grows to 25 entries and keeps `ref`.
+- **Content-dedup performance**: extraction now scans UTF-8 bytes directly (skipping URLs), uses generic sorting, and rejects early when 80% containment is no longer reachable; when nothing is dropped the original slice is returned, and short snippets allocate nothing. New `BenchmarkApplyContentDedup*` benchmarks track the typical 20-result and 50-large-body cases.
+- **Config and docs**: both `config.example.yaml` files, the Chinese/English configuration, search and API docs, and the READMEs document the new settings, cooldown layering and filter semantics.
+
 ## v3.11.9 — 2026-12-25 (zero-key mcphub default, AnySearch extract, MCP tool surface and extension points)
 
 > This release moves the zero-key default path to the `mcphub` hosted-MCP cascade, adds a unified tool response budget and a `project` parameter switch, adopts new AnySearch fields and `/v1/extract` fetching, and opens two extension points for custom MCP upstreams and primary search providers. It also adds an official go-sdk contract suite and an Inspector smoke script; `go-webfetch` moves to v0.4.0 with defuddle noise-cleaning rules. Existing configs need no migration; see Upgrade notes for the default-mode and output-budget changes.

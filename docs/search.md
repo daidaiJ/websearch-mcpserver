@@ -118,10 +118,20 @@
 4. **域名品质惩罚** — 品牌 / 电商 / 词典站误匹配降权
 5. **共识 / 权威 / 时效加分** — 多引擎共识、权威站点（数据/统计意图下额外偏向官方一手源，可用 `smartsearch.primary_source_boost: false` 关闭）、时效性
 6. **全局低分阈值过滤** — `final_score < relevance_threshold`（默认 0.05）的结果被丢弃，仅保留 Top-1（并保证最少 2 条）
+7. **正文近重复过滤** — 阈值过滤后、MMR 前按正文相似度丢弃转载/镜像（`smartsearch.content_dedup`，默认 true）
 
-配置项：`smartsearch.enhance`（默认 true）、`smartsearch.primary_source_boost`（默认 true）、`smartsearch.relevance_threshold`（默认 0.05）。
+配置项：`smartsearch.enhance`（默认 true）、`smartsearch.primary_source_boost`（默认 true）、`smartsearch.relevance_threshold`（默认 0.05）、`smartsearch.content_dedup`（默认 true）。
 
 **调参与基准**：`bench/tuning` 受开源项目 [`dsh-web-search`](https://github.com/fangchenghao/dsh-web-search) 的公开基准启发，用其 MIT 回放集（20 条中英 query + 真实引擎快照）重放评分管线，逐项扫描 RRF K、Boost 倍率、阈值、MMR 与引擎权重，输出 P@8 / R@8 / MRR@8、配对 bootstrap 95% CI 与逐 query 胜负。实测默认配置最稳，唯一显著效果是关闭权威性加分会明显变差；完整结论、局限与用户自有历史数据调优设计见 [search-quality.md](search-quality.md)。
+
+### 正文近重复过滤
+
+阈值过滤之后、MMR 之前执行（未启用评分增强的混合路径同样生效）：取正文去掉 `http(s)` URL 后的小写字母/数字流，切成 8 字符重叠片段，较短文本至少 100 个去重片段且 80% 以上被另一条结果覆盖时视为同一内容，保留排名更高的一条并丢弃后续副本；短文本（片段不足 100）无法可靠判定，始终保留。阈值来自实测校准：80% 能识别转载/镜像，70% 会误合并版本化文档。被丢弃条数计入 `filter_diagnostics` 的 `content_dedup`。
+
+```yaml
+smartsearch:
+  content_dedup: true   # 总开关（默认 true）
+```
 
 ### MMR 多样性重排
 
@@ -155,6 +165,8 @@ smartsearch:
 **失败清单（空结果可归因）**：主引擎失败不再静默回退，响应末尾附结构化失败清单——引擎名、失败类型（`timeout` / `rate_limit`（含剩余冷却秒数）/ `challenge` / `off_topic` / `error`）与短原因；被墙/熔断引擎带原因与预计恢复时间。失败清单不写入缓存、不受任何预算或落盘裁剪，与学术搜索逐引擎错误透传统一。
 
 **请求取消与单引擎软超时**：MCP 请求的 context 全程下传搜索编排层与各引擎的 HTTP 请求，客户端断连或请求死线到达即停止等待，不再由后台慢引擎拖住整次调用。`smartsearch.engine_timeout_sec`（默认 10 秒）为单引擎软超时：超时引擎按 `timeout` 进失败清单，其余引擎结果照常返回；旧式引擎实现同样受此保护（放弃等待，不在请求路径上继续阻塞）。
+
+**首个成功后宽限等待**：`smartsearch.success_grace_sec`（默认 4 秒，负数 = 关闭）在首个非空成功结果到达后启动宽限计时，其余引擎在宽限内返回的结果照常合并；宽限到期仍未返回的引擎按 `timeout` 进失败清单，避免单个慢引擎拖住已经可用的结果。`success_grace_sec: 0` 取默认 4 秒；设为负数恢复等待全部引擎（或各自 `engine_timeout_sec` 软超时）。
 
 **过滤诊断（filter_diagnostics）**：过滤后结果 ≤3 条时，附各过滤器（全局阈值 / MMR / per-engine score 等）的丢弃计数与放宽提示，用于区分"没搜到"与"被过滤"。
 
@@ -195,6 +207,8 @@ smartsearch:
   inline_max_chars: 32768    # 内联渲染上限；超限落盘（0=默认，负数=禁用落盘）
   off_topic_guard: shadow    # off-topic 整桶守卫：shadow（默认只记录）/ enforce / off
   engine_timeout_sec: 10     # 单引擎软超时（秒），超时引擎按 timeout 进失败清单；负数 = 只依赖请求死线
+  success_grace_sec: 4       # 首个非空成功结果后的宽限等待（秒）：宽限内返回的结果照常合并，逾期按 timeout；负数 = 关闭
+  content_dedup: true        # 正文近重复过滤（8 字符片段 ≥80% 覆盖，短文本豁免），默认 true
   mmr:                       # MMR 多样性重排（打散同主题高相似结果）
     enabled: true            # 总开关（默认 true）
     lambda: 0.7              # 相关性权重 [0,1]，越高越偏相关性，越低越偏多样性（默认 0.7）
@@ -261,7 +275,7 @@ apipool:
 
 **权重默认值**（可被 `apipool.weights` 覆盖）：`anysearch=30000`、`baidu=1500`、`tavily=1200`、`exa=1200`、`doubao=500`（对齐免费档每月积分）、`tinyfish=1200`（免费搜索 12000 次/天）、`keenable=800`（public 免 Key 档按 IP 限流）、`firecrawl=800`（零 Key 档每月 1000 credits）、`youcom=500`（免费档每天 100 次）
 
-**工作流程**：选供应商 → `pool.Next()` 取 key → 调 API → 成功返回 / 失败标记 key 冷却 30 分钟 → 同供应商下一个 SK 重试 → 全部耗尽切下一个供应商 → 全部失败用网页引擎兜底
+**工作流程**：选供应商 → `pool.Next()` 取 key → 调 API → 成功返回 / 失败按类型标记该 Key 冷却（鉴权、配额 30 分钟；429 优先 `Retry-After`，缺失 5 分钟，钳制到 `[1s, 10m]`）→ 同供应商下一个 SK 重试 → 全部耗尽切下一个供应商（错误带最早恢复时间）→ 全部失败用网页引擎兜底。无 Key 的按出口 IP 计额供应商（AnySearch 匿名档、Firecrawl 零 Key 档、You.com 免费 MCP 档、Keenable public 档）没有 Key 池，改为记录独立的供应商级冷却（同类型 TTL 规则）；本地引擎与 `mcphub` 自带冷却，不再叠加。
 
 ---
 
@@ -279,12 +293,13 @@ apipool:
 | `firecrawl` | `https://mcp.firecrawl.dev/v2/mcp` | ✅（按 IP 每日限额） | 有代理则走 | `firecrawl_search` / `firecrawl_scrape` | https://www.firecrawl.dev/app/api-keys |
 
 - **代理是可达性优化，不是准入条件**：`exa`、`firecrawl` 默认「有代理则走代理、无代理直连」——检测到代理时用代理，否则直连，不再因为「未检测到代理」被整轮跳过。每个 server 可用 `requires_proxy` 覆盖：`true` = 硬性要求代理、无代理则跳过，`false` = 强制直连；`parallel`、`anysearch` 恒直连。代理在运行中变得可用或不可用时，下一次请求即生效，无需重启。
-- **Key 可选**：每个 server 的 `api_key` 或 `sk_list` 为空时走匿名 keyless；配置后自动带鉴权头并支持多 Key 轮转。鉴权失败（401/403/unauthorized/forbidden/invalid api key）只标记该 Key 无效（30 分钟）并换下一把，Key 池耗尽后才冷却该 server；连接/超时等其它错误直接冷却该 server 并级联，其余 Key 保持可用。Key 只写入本地配置，不会出现在日志或响应中。
+- **Key 可选**：每个 server 的 `api_key` 或 `sk_list` 为空时走匿名 keyless；配置后自动带鉴权头并支持多 Key 轮转。鉴权（401/403）与配额类失败（402/432/433）只冷却该 Key 30 分钟，429 按 `Retry-After`（缺失 5 分钟，封顶 10 分钟）冷却该 Key，然后换下一把；Key 池耗尽后才冷却该 server，其余 Key 保持可用；连接/超时/空结果等与 Key 无关的失败直接冷却该 server 并级联。Key 只写入本地配置，不会出现在日志或响应中。
+- **无状态快路径**：免 Key 的 `parallel` 预设直接 POST 单次 `tools/call`（Accept 同时带 JSON/SSE，SSE 命中响应 id 即停止读取），链路遇到 400/404/405/406/415 等“需要会话”信号时回退 go-sdk 完整握手；401/402/403/429/5xx 不重试直接按类型上报。该路径同样禁止重定向、响应体上限 10 MB，并解包 `structuredContent`、`content` 文本或多层 JSON 字符串。
 - **2026-10-20 国内直连实测**（安徽联通）：四个端点均可直连；AnySearch 中文结果最稳定，Parallel 延迟最低，Exa 突发约 7 次后触发匿名限流（约 60s 恢复），Firecrawl 匿名额度按出口 IP 分配。代理标记按“国内网络友好度”默认给出（`exa`/`firecrawl` 默认有代理则走、无则直连），可按实际出口用 `requires_proxy` 覆盖。
 - **策略**：`priority`（默认，稳定优先）每次从第一个可用 server 开始；`round-robin` 跨请求轮转起始 server。
 - **本地引擎负载轮转**：`rotation_engines` 可把 `so360` / `bing` / `baidu_web` 等本地引擎追加到主轮转池（顺序在 MCP server 之后）。例如 `[so360]` 让约 1/5 的请求走 360，降低 MCP 匿名限流概率；想提高引擎占比就减少 `servers` 数量（只留 parallel + so360 即约 50/50）。
 - **降级链**：主轮转池（MCP → `rotation_engines`）全部失败后，按 `fallback_engines` 顺序降级；默认 `[bing, so360]`（未启用的自动跳过；so360 默认关闭，默认安装通常只经 Bing 降级），显式 `[]` 表示不做本地降级。`fallback_engines` 也失败后，仍由 `smartsearch` 统一回退 Bing，与项目其它模式一致。
-- **冷却**：连接/限流错误冷却对应后端；鉴权错误先在该 server 内换下一把 Key，Key 池耗尽后才冷却并级联。站点级“不支持抓取”只跳过当前 URL，不连坐整个 server。全部冷却时直接返回错误，由上层回退 Bing，避免无谓重试。
+- **冷却**：冷却按 server 与能力（搜索/抓取分开）记录。Keyless server：401/403 与配额 30 分钟，429 按 `Retry-After` 钳制到 `[1s, 10m]`、缺失回落 `mcp_hub.cooldown_sec`，传输/空结果用 `mcp_hub.cooldown_sec`。Keyed server：先按 Key 层规则冷却并轮换 Key，池耗尽后才降级为 server/能力冷却。站点级“不支持抓取”只跳过当前 URL，不连坐整个 server。全部冷却时错误标明能力与最早恢复时间，由上层回退 Bing，避免无谓重试。
 - **上游来源**：`servers[].name` 接受内置 preset（`parallel` / `anysearch` / `exa` / `firecrawl`）或由 Go 扩展包通过 `mcphub.RegisterUpstream` 注册的自定义上游（示例：`examples/youcom-hub` 注册的 `youcom`，见 [extending.md](extending.md)）。请求参数与响应解析随上游描述固定，不能仅靠配置拼接任意 MCP 工具；新增内置上游需在 `pkg/search/provider/mcphub` 补 preset 与解析器。
 - **时间范围**：`smartsearch.time_range`（>0）在 `mcphub` 下仅对 Firecrawl 真实生效——`firecrawl_search` 接受 `tbs`，按 lookback 生成自定义日期区间 `cdr:1,cd_min:M/D/YYYY,cd_max:M/D/YYYY`（`0` 不限时不发送）；Parallel / AnySearch / Exa 的 MCP 工具 schema 没有时间字段，忽略过滤并按普通搜索参与级联。显式传入 `time_range` 且本次结果后端未应用过滤时，响应头会提示未应用时间过滤。需要其它源精确时间过滤时用 `engine`/`apipool` 的原生引擎或直接读原页。
 

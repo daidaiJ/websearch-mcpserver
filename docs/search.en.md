@@ -118,10 +118,20 @@ Multi-engine results go through the following pipeline (fully heuristic, no AI m
 4. **Domain-quality penalty** — down-weights brand / e-commerce / dictionary mismatches
 5. **Consensus / authority / recency boosts** — multi-engine consensus, authority sites (data/statistics intents additionally favor official primary sources; disable with `smartsearch.primary_source_boost: false`), recency
 6. **Global low-score threshold** — results with `final_score < relevance_threshold` (default 0.05) are dropped, keeping only Top-1 (and at least 2 results)
+7. **Near-duplicate body filter** — after the threshold and before MMR, reposted/mirrored bodies are dropped by content containment (`smartsearch.content_dedup`, default true)
 
-Config: `smartsearch.enhance` (default true), `smartsearch.primary_source_boost` (default true), `smartsearch.relevance_threshold` (default 0.05).
+Config: `smartsearch.enhance` (default true), `smartsearch.primary_source_boost` (default true), `smartsearch.relevance_threshold` (default 0.05), `smartsearch.content_dedup` (default true).
 
 **Benchmark and tuning**: `bench/tuning` is inspired by the public benchmark in the open-source [`dsh-web-search`](https://github.com/fangchenghao/dsh-web-search) project. It replays that project's MIT-licensed corpus (20 bilingual queries with real engine snapshots) through this scoring pipeline, sweeps RRF K, boost scales, threshold, MMR and engine weights, and reports P@8 / R@8 / MRR@8 with paired-bootstrap 95% CIs and per-query wins/losses. The defaults are the most stable configuration; the only significant effect is that disabling the authority boost clearly hurts. Full results, limitations and the design for tuning on your own history are in [search-quality.en.md](search-quality.en.md).
+
+### Near-Duplicate Body Filter
+
+Runs after score filtering and before MMR (also on the non-enhanced hybrid path): the body is reduced to lowercase letters/digits with `http(s)` URLs removed, split into overlapping 8-character shingles, and a result is treated as a duplicate when the shorter text has at least 100 unique shingles and at least 80% of them are covered by an earlier result. The higher-ranked result is kept and subsequent copies are dropped; short texts (fewer than 100 shingles) cannot be judged reliably and are always kept. The threshold comes from calibration: 80% catches reposts/mirrors while 70% wrongly merges versioned documents. Dropped counts appear as `content_dedup` in `filter_diagnostics`.
+
+```yaml
+smartsearch:
+  content_dedup: true   # master switch (default true)
+```
 
 ### MMR Diversity Re-ranking
 
@@ -155,6 +165,8 @@ Response behaviors introduced in phases 1-3, shared by `smartsearch` and `academ
 **Failure list (empty results are explainable)**: main-engine failures no longer fall back silently — the response ends with a structured failure list carrying engine name, failure kind (`timeout` / `rate_limit` (with remaining cooldown seconds) / `challenge` / `off_topic` / `error`) and a short reason; gated/benched engines include the cause and expected recovery time. The failure list is never written to cache and is exempt from any budget or dump trimming, aligned with the academic search per-engine error reporting.
 
 **Request cancellation and per-engine soft timeout**: the MCP request context flows through the search orchestration into every engine's HTTP request, so a client disconnect or request deadline stops the wait instead of letting a background slow engine hold the call. `smartsearch.engine_timeout_sec` (default 10s) is a per-engine soft timeout: a timed-out engine is reported as `timeout` in the failure list while other engines still return results. Legacy engine implementations get the same protection — the orchestrator stops waiting and keeps the request path unblocked.
+
+**Grace wait after first success**: `smartsearch.success_grace_sec` (default 4s, negative = off) starts a grace timer when the first non-empty successful result arrives; other engines returning within the window are still merged, while stragglers at expiry are reported as `timeout` in the failure list so one slow engine cannot hold results that are already usable. `success_grace_sec: 0` means the default 4s; a negative value waits for every engine (or its own `engine_timeout_sec` soft timeout).
 
 **Filter diagnostics (filter_diagnostics)**: when filtered results are ≤3, the response lists each filter's drop counts (global threshold / MMR / per-engine score, etc.) with relaxation hints, separating "nothing found" from "filtered away".
 
@@ -195,6 +207,8 @@ smartsearch:
   inline_max_chars: 32768    # Inline render limit; over the limit the result is dumped to a file (0=default, negative=disable)
   off_topic_guard: shadow    # Off-topic bucket guard: shadow (default, record only) / enforce / off
   engine_timeout_sec: 10     # Per-engine soft timeout (seconds); a timed-out engine is reported as timeout; negative = request deadline only
+  success_grace_sec: 4       # Grace wait (seconds) after the first non-empty success; stragglers are reported as timeout; negative = off
+  content_dedup: true        # Near-duplicate body filter (8-char shingles, >=80% containment, short texts exempt), default true
   mmr:                       # MMR diversity re-ranking (breaks up same-topic similar results)
     enabled: true            # Master switch (default true)
     lambda: 0.7              # Relevance weight [0,1]; higher = more relevance, lower = more diversity (default 0.7)
@@ -261,7 +275,7 @@ apipool:
 
 **Default weights** (overridable via `apipool.weights`): `anysearch=30000`, `baidu=1500`, `tavily=1200`, `exa=1200`, `doubao=500` (free-tier monthly credits), `tinyfish=1200` (12,000 free searches/day), `keenable=800` (keyless public tier, per-IP rate limit), `firecrawl=800` (keyless tier, 1,000 credits/month), `youcom=500` (free tier, 100 queries/day)
 
-**Workflow**: select provider → `pool.Next()` → call API → success / mark key cooldown 30 min → retry next SK in same provider → all exhausted → next provider → all failed → web-engine fallback
+**Workflow**: select provider → `pool.Next()` → call API → success / mark that key cooled by failure kind (auth and quota 30 min; 429 honors `Retry-After`, falling back to 5 min and clamped to `[1s, 10m]`) → retry next SK in the same provider → all exhausted → next provider (error carries the earliest recovery time) → all failed → web-engine fallback. Keyless per-egress-IP providers (AnySearch anonymous, Firecrawl zero-key, You.com free MCP, Keenable public) have no key pool and keep a separate provider-level cooldown using the same TTL rules; local engines and `mcphub` already cool themselves, so no extra cooldown is layered on.
 
 ---
 
@@ -279,12 +293,13 @@ Outbound calls forward the inbound MCP request's `User-Agent` (the agent host's 
 | `firecrawl` | `https://mcp.firecrawl.dev/v2/mcp` | ✅ (per-IP daily cap) | proxied when available | `firecrawl_search` / `firecrawl_scrape` | https://www.firecrawl.dev/app/api-keys |
 
 - **The proxy is a reachability optimization, not an admission requirement**: `exa` and `firecrawl` use the proxy when one is detected and connect directly otherwise, so a missing proxy no longer drops them from the rotation. Override per server with `requires_proxy` (`true` = hard requirement, skipped without a proxy; `false` = always direct); `parallel` and `anysearch` always connect directly. A proxy that appears or disappears at runtime takes effect on the next request, with no restart.
-- **Keys are optional**: leave `api_key`/`sk_list` empty for the anonymous keyless tier; when configured, the hub sends the provider-specific auth header and rotates multiple keys. An auth failure (401/403/unauthorized/forbidden/invalid api key) marks only that key invalid for 30 minutes and tries the next; the server cools down and cascades only after the key pool is exhausted. Connection/timeout errors cool down that server and cascade, leaving the remaining keys available. Keys stay in local config and never appear in logs or responses.
+- **Keys are optional**: leave `api_key`/`sk_list` empty for the anonymous keyless tier; when configured, the hub sends the provider-specific auth header and rotates multiple keys. Auth (401/403) and quota failures (402/432/433) cool only that key for 30 minutes, and 429 cools that key by `Retry-After` (5 minutes when absent, capped at 10 minutes), then tries the next key; the server cools down and cascades only after the key pool is exhausted, leaving other keys available. Connection/timeout/empty-result failures unrelated to keys cool down that server and cascade. Keys stay in local config and never appear in logs or responses.
+- **Stateless fast path**: the keyless `parallel` preset POSTs a single `tools/call` directly (Accept lists both JSON and SSE; an SSE stream stops as soon as the matching response id arrives) and falls back to the full go-sdk handshake when the upstream signals that a session is required (400/404/405/406/415); 401/402/403/429/5xx are not retried and surface as typed errors. This path also refuses redirects, caps the response body at 10 MB, and unwraps `structuredContent`, `content` text, or multi-layer JSON strings.
 - **Mainland China direct-connect check (2026-10-20, Anhui Unicom)**: all four endpoints were reachable without a proxy; AnySearch returned the most consistent Chinese-language results, Parallel had the lowest latency, Exa hit its anonymous limit after roughly 7 rapid calls (recovered in ~60s), and Firecrawl's keyless allowance is per egress IP. The proxy flags reflect China-friendliness by default (`exa`/`firecrawl` use a proxy when available and connect directly otherwise) and can be overridden per server for your own egress.
 - **Strategy**: `priority` (default, stability first) always starts from the first healthy server; `round-robin` rotates the starting server across requests.
 - **Local-engine load rotation**: `rotation_engines` appends local engines (`so360`, `bing`, `baidu_web`, …) to the main rotation pool after the MCP servers. For example `[so360]` sends roughly 1/5 of requests to so360, reducing MCP anonymous-limit pressure; reduce the `servers` list (e.g. parallel + so360) to give engines a larger share.
 - **Degradation chain**: after the whole rotation pool (MCP → `rotation_engines`) fails, the hub tries `fallback_engines` in order; default `[bing, so360]` (unavailable engines are skipped — so360 is off by default, so a default install usually degrades through Bing only), explicit `[]` disables local degradation. If those fail too, the existing `smartsearch` fallback still switches to Bing, matching the other modes.
-- **Cooldown**: connection/rate-limit errors cool down that backend; auth errors first try the next key within that server and cool down/cascade only when the key pool is exhausted. A site-level "unsupported page" only skips the current URL. When every backend is cooling down the hub fails fast so the caller can fall back to Bing.
+- **Cooldown**: cooldowns are tracked per server and per capability (search and fetch separately). Keyless servers: 401/403 and quota for 30 minutes; 429 honors `Retry-After` clamped to `[1s, 10m]` and falls back to `mcp_hub.cooldown_sec`; transport/empty results use `mcp_hub.cooldown_sec`. Keyed servers: keys cool and rotate under the key-layer rules first, and only an exhausted pool falls back to server/capability cooldown. A site-level "unsupported page" only skips the current URL. When every backend is cooling down the error names the capability and earliest recovery time so the caller can fall back to Bing.
 - **Upstream sources**: `servers[].name` accepts built-in presets (`parallel` / `anysearch` / `exa` / `firecrawl`) or custom upstreams registered from Go extension packages via `mcphub.RegisterUpstream` (example: `youcom` from `examples/youcom-hub`; see [extending.en.md](extending.en.md)). Request arguments and response parsing are fixed by each upstream descriptor, so arbitrary MCP tools cannot be wired through config alone; adding a built-in upstream requires a new preset and parser in `pkg/search/provider/mcphub`.
 - **Time range**: in `mcphub` mode, `smartsearch.time_range` (>0) applies only to Firecrawl: `firecrawl_search` accepts `tbs`, converted from the lookback to the custom date range `cdr:1,cd_min:M/D/YYYY,cd_max:M/D/YYYY` (`0` = unlimited, not sent). Parallel / AnySearch / Exa MCP tool schemas have no time field, so they ignore the filter and participate as normal search backends. An explicit `time_range` whose result backend did not apply the filter gets a response-header notice. Use `engine`/`apipool` native engines or read the source page when another source needs precise time filtering.
 
